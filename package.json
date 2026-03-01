@@ -13,7 +13,7 @@
     }
   },
   "scripts": {
-    "build": "tsup src/index.ts --format cjs,esm --dts --clean --external @geoarrow/geoarrow-wasm",
+    "build": "tsup src/index.ts --format cjs,esm --dts --clean --external @geoarrow/geoparquet-wasm --external apache-arrow",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint src/**/*.ts",
@@ -54,7 +54,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@geoarrow/geoarrow-wasm": "^0.2.0-beta.5"
+    "@geoarrow/geoparquet-wasm": "file:./vendor/geoparquet-wasm",
+    "apache-arrow": "^18.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
