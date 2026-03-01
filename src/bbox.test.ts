@@ -77,10 +77,7 @@ describe('Bounding Box Queries', () => {
       }).rejects.toThrow('Invalid bounding box');
     });
 
-    // SKIPPED: parquet-wasm doesn't support predicate pushdown, so reading any
-    // parquet file requires streaming all data. This test works but is too slow.
-    // TODO: Re-enable when row-group filtering is available.
-    it.skip('should yield features for a small bbox', async () => {
+    it('should yield features for a small bbox', async () => {
       // Tiny bbox - approximately 100m x 100m near Union Square, San Francisco
       const bbox: BoundingBox = {
         xmin: -122.4085,
@@ -106,10 +103,7 @@ describe('Bounding Box Queries', () => {
   });
 
   describe('readByBboxAll', () => {
-    // SKIPPED: parquet-wasm doesn't support predicate pushdown, so reading any
-    // parquet file requires streaming all data. This test works but is too slow.
-    // TODO: Re-enable when row-group filtering is available.
-    it.skip('should return all features as an array', async () => {
+    it('should return all features as an array', async () => {
       // Tiny bbox - approximately 100m x 100m near Union Square, San Francisco
       const bbox: BoundingBox = {
         xmin: -122.4085,

@@ -2,7 +2,7 @@
  * @bradrichardson/overturemaps - Unofficial Overture Maps JavaScript/TypeScript Client
  *
  * Provides access to Overture Maps Foundation data via STAC catalog and GERS lookups.
- * Works in both browser and Node.js environments using DuckDB-WASM.
+ * Uses geoarrow-wasm for efficient GeoParquet reads with bbox predicate pushdown.
  *
  * @packageDocumentation
  */
