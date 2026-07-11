@@ -17,10 +17,11 @@ import type { Geometry } from './types.js';
  */
 export function wkbToGeoJSON(wkbBytes: Uint8Array): Geometry | null {
   try {
-    // WKBLoader defaults to 'geojson-geometry' shape output
+    // Request GeoJSON-shaped output explicitly; WKBLoader otherwise defaults to
+    // a binary geometry (flat `positions` typed arrays), which is not valid GeoJSON.
     // Copy to a new ArrayBuffer to ensure we have an ArrayBuffer (not SharedArrayBuffer)
     const buffer = new Uint8Array(wkbBytes).buffer as ArrayBuffer;
-    const geometry = parseSync(buffer, WKBLoader);
+    const geometry = parseSync(buffer, WKBLoader, { wkb: { shape: 'geojson-geometry' } });
     return geometry as Geometry;
   } catch (error) {
     console.warn('Failed to parse WKB geometry:', error instanceof Error ? error.message : error);

@@ -16,11 +16,19 @@ import type { BoundingBox, Feature, OvertureType } from './types.js';
 import { wkbToGeoJSON } from './wkb.js';
 
 /**
- * Asset entry in the STAC collections.parquet
+ * Asset entry in the STAC collections.parquet.
+ *
+ * As of the 2025+ STAC catalog schema, each cloud provider is a single asset
+ * whose `href` is the HTTPS URL, with the S3 URL nested under
+ * `alternate.s3.href`. (Older releases used flat `aws-https`/`aws-s3` keys.)
  */
 interface StacAsset {
-  href: string;
+  href?: string;
   type?: string;
+  alternate?: {
+    s3?: { href?: string };
+    [key: string]: { href?: string } | undefined;
+  };
 }
 
 /**
@@ -36,9 +44,8 @@ interface StacCollectionItem {
     ymax: number;
   };
   assets: {
-    'aws-https'?: StacAsset;
-    'aws-s3'?: StacAsset;
-    'azure-https'?: StacAsset;
+    aws?: StacAsset;
+    azure?: StacAsset;
     [key: string]: StacAsset | undefined;
   };
 }
@@ -112,11 +119,14 @@ export async function getFilesFromStac(
         ymax: row.bbox.ymax,
       })
     ) {
-      // Extract path from assets - prefer aws-https, fall back to aws-s3
-      const asset = row.assets?.['aws-https'] || row.assets?.['aws-s3'];
-      if (asset?.href) {
+      // Extract path from the AWS asset. The current STAC schema exposes the
+      // HTTPS URL as `assets.aws.href` and the S3 URL as
+      // `assets.aws.alternate.s3.href`; fall back to the S3 URL if needed.
+      const awsAsset = row.assets?.aws;
+      const href = awsAsset?.href || awsAsset?.alternate?.s3?.href;
+      if (href) {
         // Convert URL to relative path
-        const path = asset.href
+        const path = href
           .replace('https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/', '')
           .replace('s3://overturemaps-us-west-2/', '');
         intersectingFiles.push(path);
@@ -299,7 +309,16 @@ async function* readFeaturesFromFileStream(
         }
       }
     } finally {
-      reader.releaseLock();
+      // If the consumer stops early (e.g. hits a limit), the generator is
+      // returned mid-stream while parquet-wasm still has concurrent range-request
+      // tasks in flight. Freeing the file with tasks pending causes those tasks to
+      // call back into freed WASM memory and panic ("unreachable"). Cancel the
+      // stream and await it so in-flight tasks settle before we free below.
+      try {
+        await reader.cancel();
+      } catch {
+        // Cancelling an already-closed stream is a no-op; ignore.
+      }
     }
   } finally {
     // Clean up WASM resources
