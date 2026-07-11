@@ -95,15 +95,24 @@ describe('Bounding Box Queries', () => {
       // May or may not find places - just verify structure if found
       expect(features.length).toBeLessThanOrEqual(1);
       if (features.length > 0) {
-        expect(features[0]).toHaveProperty('type', 'Feature');
-        expect(features[0]).toHaveProperty('geometry');
-        expect(features[0]).toHaveProperty('properties');
+        const feature = features[0] as {
+          type: string;
+          geometry: { type: string; coordinates: unknown };
+          properties: unknown;
+        };
+        expect(feature.type).toBe('Feature');
+        expect(feature.properties).toBeDefined();
+        // Geometry must be valid GeoJSON (regression guard: the WKBLoader once
+        // returned loaders.gl binary `positions` instead of `coordinates`).
+        expect(feature.geometry.type).toBeTruthy();
+        expect(feature.geometry.coordinates).toBeDefined();
+        expect(Array.isArray(feature.geometry.coordinates)).toBe(true);
       }
     }, 15000);
   });
 
   describe('readByBboxAll', () => {
-    it('should return all features as an array', async () => {
+    it('should return features with valid GeoJSON geometry', async () => {
       // Tiny bbox - approximately 100m x 100m near Union Square, San Francisco
       const bbox: BoundingBox = {
         xmin: -122.4085,
@@ -112,16 +121,41 @@ describe('Bounding Box Queries', () => {
         ymax: 37.7885,
       };
 
-      // Use limit=1 to prevent loading too much data
-      const features = await readByBboxAll('place', bbox, { limit: 1 });
+      const features = await readByBboxAll('place', bbox, { limit: 3 });
 
       expect(Array.isArray(features)).toBe(true);
-      expect(features.length).toBeLessThanOrEqual(1);
+      expect(features.length).toBeLessThanOrEqual(3);
       features.forEach((feature) => {
         expect(feature.type).toBe('Feature');
-        expect(feature.geometry).toBeDefined();
         expect(feature.properties).toBeDefined();
+        expect(feature.geometry.type).toBeTruthy();
+        expect(Array.isArray(feature.geometry.coordinates)).toBe(true);
+        // Every returned feature must actually intersect the query bbox.
+        const [xmin, ymin, xmax, ymax] = feature.bbox!;
+        expect(xmin).toBeLessThanOrEqual(bbox.xmax);
+        expect(xmax).toBeGreaterThanOrEqual(bbox.xmin);
+        expect(ymin).toBeLessThanOrEqual(bbox.ymax);
+        expect(ymax).toBeGreaterThanOrEqual(bbox.ymin);
       });
     }, 15000);
+
+    it('should read a large single-file type (address) without crashing', async () => {
+      // The address type is a ~600MB+ single file; this guards the parquet-wasm
+      // streaming crash that row-group pruning replaced.
+      const bbox: BoundingBox = {
+        xmin: -122.4085,
+        ymin: 37.7875,
+        xmax: -122.4075,
+        ymax: 37.7885,
+      };
+
+      const features = await readByBboxAll('address', bbox, { limit: 5 });
+
+      expect(Array.isArray(features)).toBe(true);
+      features.forEach((feature) => {
+        expect(feature.type).toBe('Feature');
+        expect(Array.isArray(feature.geometry.coordinates)).toBe(true);
+      });
+    }, 30000);
   });
 });

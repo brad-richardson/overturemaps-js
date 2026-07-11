@@ -1,19 +1,15 @@
 /**
  * GERS (Global Entity Reference System) lookup functionality
  *
- * Provides efficient lookup of Overture features by their GERS ID.
- * Prefers DuckDB-WASM for predicate pushdown when available, falls back to parquet-wasm.
- * Works in both browser and Node.js environments.
+ * Provides efficient lookup of Overture features by their GERS ID. The registry is
+ * located via a binary-searched manifest and read with parquet-wasm; the feature
+ * itself is read with hyparquet, pruning to the row groups covering the feature's
+ * bounding box. Works in both browser and Node.js environments.
  */
 
-import { tableFromIPC } from 'apache-arrow';
-import type { Table as ArrowTable } from 'apache-arrow';
-import { S3_BASE_URL } from './constants.js';
-import { isDuckDBAvailable, queryParquetById } from './duckdb.js';
-import { getParquetWasm, readParquetFromUrl } from './parquet.js';
+import { findRowById, readFeatureByIdFromGeoParquet } from './geoparquet.js';
 import { getStacCatalog, getLatestRelease } from './stac.js';
 import type { BoundingBox, Feature, GersRegistryResult } from './types.js';
-import { wkbToGeoJSON } from './wkb.js';
 
 // UUID v4 format validation regex
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,99 +53,6 @@ function binarySearchManifest(manifest: [string, string][], gersId: string): str
 }
 
 /**
- * Query the registry file for a specific GERS ID using DuckDB (predicate pushdown).
- */
-async function queryRegistryByIdDuckDB(
-  registryUrl: string,
-  gersId: string
-): Promise<Record<string, unknown> | null> {
-  return queryParquetById(registryUrl, gersId, 'id');
-}
-
-/**
- * Query the registry file for a specific GERS ID using parquet-wasm (fallback).
- * Returns the first matching row.
- */
-async function queryRegistryByIdParquet(
-  registryUrl: string,
-  gersId: string
-): Promise<Record<string, unknown> | null> {
-  const rows = await readParquetFromUrl(registryUrl, {
-    columns: ['id', 'path', 'bbox', 'version', 'first_seen', 'last_seen', 'last_changed'],
-  });
-
-  // Find the row with matching ID
-  for (const row of rows) {
-    if ((row.id as string)?.toLowerCase() === gersId) {
-      return row;
-    }
-  }
-  return null;
-}
-
-/**
- * Query the feature file for a specific GERS ID using DuckDB (predicate pushdown).
- */
-async function queryFeatureByIdDuckDB(
-  featureUrl: string,
-  gersId: string
-): Promise<Record<string, unknown> | null> {
-  return queryParquetById(featureUrl, gersId, 'id');
-}
-
-/**
- * Query the feature file for a specific GERS ID using parquet-wasm streaming (fallback).
- * Uses HTTP range requests for efficient access to remote files.
- */
-async function queryFeatureByIdParquet(
-  featureUrl: string,
-  gersId: string
-): Promise<Record<string, unknown> | null> {
-  const parquetWasm = await getParquetWasm();
-
-  // Use ParquetFile for streaming from URL with HTTP range requests
-  const parquetFile = await parquetWasm.ParquetFile.fromUrl(featureUrl);
-
-  try {
-    // Stream with limit=1 since we only expect one match
-    const stream = await parquetFile.stream({
-      batchSize: 1024,
-      concurrency: 4,
-    });
-
-    // Process batches looking for our ID using reader pattern
-    // (ReadableStream doesn't have async iterator in all environments)
-    const reader = stream.getReader();
-    try {
-      while (true) {
-        const { done, value: wasmRecordBatch } = await reader.read();
-        if (done) break;
-
-        const ipcStream = wasmRecordBatch.intoIPCStream();
-        const arrowTable: ArrowTable = tableFromIPC(ipcStream);
-
-        for (const row of arrowTable) {
-          const rowObj = row.toJSON() as Record<string, unknown>;
-          if ((rowObj.id as string)?.toLowerCase() === gersId) {
-            // Found it! Include raw geometry bytes for conversion
-            return {
-              ...rowObj,
-              geometry: row.geometry, // Keep as raw Arrow value
-            };
-          }
-        }
-      }
-
-      return null;
-    } finally {
-      reader.releaseLock();
-    }
-  } finally {
-    parquetFile.free();
-  }
-}
-
-/**
  * Query the GERS registry to get metadata for a given GERS ID.
  *
  * @param gersId - The GERS ID to look up (UUID format)
@@ -190,17 +93,19 @@ export async function queryGersRegistry(gersId: string): Promise<GersRegistryRes
     return null;
   }
 
-  const registryUrl = `${S3_BASE_URL}/registry/${registryFile}`;
-
-  // Check if DuckDB is available for faster predicate pushdown queries
-  const useDuckDB = await isDuckDBAvailable();
-
-  // Query the registry file for this GERS ID
+  // Query the registry file for this GERS ID. Registry files are id-sorted, so
+  // hyparquet prunes to the single row group that can contain the id.
   let row: Record<string, unknown> | null;
   try {
-    row = useDuckDB
-      ? await queryRegistryByIdDuckDB(registryUrl, gersIdLower)
-      : await queryRegistryByIdParquet(registryUrl, gersIdLower);
+    row = await findRowById(`registry/${registryFile}`, gersIdLower, [
+      'id',
+      'path',
+      'bbox',
+      'version',
+      'first_seen',
+      'last_seen',
+      'last_changed',
+    ]);
   } catch (error) {
     throw new Error(
       `Failed to query GERS registry: ${error instanceof Error ? error.message : String(error)}`
@@ -218,8 +123,9 @@ export async function queryGersRegistry(gersId: string): Promise<GersRegistryRes
     return null;
   }
 
-  // Construct full filepath
-  const releasePath = `overturemaps-us-west-2/release/${release}`;
+  // Construct the bucket-relative filepath (relative to S3_BASE_URL), consistent
+  // with the paths returned by the STAC bbox index.
+  const releasePath = `release/${release}`;
   const fullPath = path.startsWith('/') ? `${releasePath}${path}` : `${releasePath}/${path}`;
 
   // Extract bbox if all values are available
@@ -274,70 +180,27 @@ export async function getFeatureByGersId(
     return null;
   }
 
-  const featureUrl = `${S3_BASE_URL}/${registryResult.filepath}`;
-
-  // Check if DuckDB is available for faster predicate pushdown queries
-  const useDuckDB = await isDuckDBAvailable();
-
-  let row: Record<string, unknown> | null;
+  // Read the feature with hyparquet, pruning row groups to the feature's known
+  // bounding box (from the registry) so large files are read efficiently.
   try {
-    row = useDuckDB
-      ? await queryFeatureByIdDuckDB(featureUrl, gersIdLower)
-      : await queryFeatureByIdParquet(featureUrl, gersIdLower);
+    return await readFeatureByIdFromGeoParquet(
+      registryResult.filepath,
+      gersIdLower,
+      registryResult.bbox ?? undefined
+    );
   } catch (error) {
     throw new Error(
       `Failed to fetch feature: ${error instanceof Error ? error.message : String(error)}`
     );
   }
-
-  if (!row) {
-    return null;
-  }
-
-  // Build properties from all columns except geometry
-  const properties: Record<string, unknown> = {};
-  for (const key of Object.keys(row)) {
-    if (key !== 'geometry') {
-      properties[key] = row[key];
-    }
-  }
-
-  // Get geometry (WKB bytes from Arrow)
-  const geometryBytes = row.geometry as Uint8Array | undefined;
-  if (!geometryBytes) {
-    throw new Error('Feature has no valid geometry');
-  }
-
-  const geometry = wkbToGeoJSON(geometryBytes);
-  if (!geometry) {
-    throw new Error('Failed to parse geometry');
-  }
-
-  return {
-    type: 'Feature',
-    id: gersIdLower,
-    geometry,
-    properties,
-    bbox: registryResult.bbox
-      ? [
-          registryResult.bbox.xmin,
-          registryResult.bbox.ymin,
-          registryResult.bbox.xmax,
-          registryResult.bbox.ymax,
-        ]
-      : undefined,
-  };
 }
 
 /**
- * Close resources. Closes DuckDB connection if one was created.
+ * Close any resources held by the library.
+ *
+ * Retained for backwards compatibility. Reads are now stateless (hyparquet over
+ * HTTP range requests), so there is nothing to close; this is a no-op.
  */
 export async function closeDb(): Promise<void> {
-  // Import dynamically to avoid issues if duckdb is not installed
-  try {
-    const { closeDuckDB } = await import('./duckdb.js');
-    await closeDuckDB();
-  } catch {
-    // DuckDB not available or not initialized, nothing to close
-  }
+  // No persistent resources to release.
 }

@@ -86,15 +86,27 @@ export function intersectingRowRanges(metadata: FileMetadata, bbox: BoundingBox)
 }
 
 /**
- * Convert a hyparquet row object to a GeoJSON Feature, filtering by the query bbox.
- * hyparquet returns the `bbox` column as an object and `geometry` as WKB bytes.
+ * Normalize a geometry value to GeoJSON. hyparquet natively decodes GeoParquet
+ * geometry columns to GeoJSON; older or non-GeoParquet files may surface raw WKB
+ * bytes instead, which we decode as a fallback.
  */
-function rowToFeature(row: Record<string, unknown>, queryBbox: BoundingBox): Feature | null {
-  const rowBbox = row.bbox as
-    | { xmin?: number; ymin?: number; xmax?: number; ymax?: number }
-    | null
-    | undefined;
+function normalizeGeometry(raw: unknown): Geometry | null {
+  if (raw instanceof Uint8Array) {
+    return wkbToGeoJSON(raw);
+  }
+  if (raw && typeof raw === 'object' && 'type' in raw) {
+    return raw as Geometry;
+  }
+  return null;
+}
 
+/**
+ * Build the [xmin, ymin, xmax, ymax] tuple from a row's `bbox` struct, or null if
+ * any component is missing.
+ */
+function rowBboxTuple(
+  rowBbox: { xmin?: number; ymin?: number; xmax?: number; ymax?: number } | null | undefined
+): [number, number, number, number] | null {
   if (
     !rowBbox ||
     rowBbox.xmin == null ||
@@ -104,31 +116,28 @@ function rowToFeature(row: Record<string, unknown>, queryBbox: BoundingBox): Fea
   ) {
     return null;
   }
+  return [rowBbox.xmin, rowBbox.ymin, rowBbox.xmax, rowBbox.ymax];
+}
 
-  // Row-level filter: statistics pruning is coarse (row-group granularity).
-  if (
-    !bboxIntersects(queryBbox, {
-      xmin: rowBbox.xmin,
-      ymin: rowBbox.ymin,
-      xmax: rowBbox.xmax,
-      ymax: rowBbox.ymax,
-    })
-  ) {
+/**
+ * Convert a hyparquet row object to a GeoJSON Feature, filtering by the query bbox.
+ * hyparquet returns the `bbox` column as an object and `geometry` as GeoJSON.
+ */
+function rowToFeature(row: Record<string, unknown>, queryBbox: BoundingBox): Feature | null {
+  const bboxTuple = rowBboxTuple(
+    row.bbox as { xmin?: number; ymin?: number; xmax?: number; ymax?: number } | null | undefined
+  );
+  if (!bboxTuple) {
     return null;
   }
 
-  // hyparquet natively decodes GeoParquet geometry columns to GeoJSON. Older or
-  // non-GeoParquet files may surface raw WKB bytes instead, so fall back to
-  // decoding those.
-  const rawGeometry = row.geometry as Geometry | Uint8Array | null | undefined;
-  let geometry: Geometry | null;
-  if (rawGeometry instanceof Uint8Array) {
-    geometry = wkbToGeoJSON(rawGeometry);
-  } else if (rawGeometry && typeof rawGeometry === 'object' && 'type' in rawGeometry) {
-    geometry = rawGeometry as Geometry;
-  } else {
-    geometry = null;
+  // Row-level filter: statistics pruning is coarse (row-group granularity).
+  const [xmin, ymin, xmax, ymax] = bboxTuple;
+  if (!bboxIntersects(queryBbox, { xmin, ymin, xmax, ymax })) {
+    return null;
   }
+
+  const geometry = normalizeGeometry(row.geometry);
   if (!geometry) {
     return null;
   }
@@ -145,7 +154,7 @@ function rowToFeature(row: Record<string, unknown>, queryBbox: BoundingBox): Fea
     id: row.id as string | undefined,
     geometry,
     properties,
-    bbox: [rowBbox.xmin, rowBbox.ymin, rowBbox.xmax, rowBbox.ymax],
+    bbox: bboxTuple,
   };
 }
 
@@ -190,4 +199,149 @@ export async function* readFeaturesFromGeoParquet(
       }
     }
   }
+}
+
+/**
+ * Read a string min/max statistic for a dotted column path from a row group, or
+ * null if unavailable. Used for lexicographic pruning on sorted string columns.
+ */
+function columnStringMinMax(rowGroup: RowGroup, path: string): { min: string; max: string } | null {
+  const column = rowGroup.columns.find((c) => c.meta_data?.path_in_schema?.join('.') === path);
+  const stats = column?.meta_data?.statistics;
+  if (stats == null || stats.min_value == null || stats.max_value == null) {
+    return null;
+  }
+  return { min: String(stats.min_value), max: String(stats.max_value) };
+}
+
+/**
+ * Find a single row by an exact match on a string `id` column, using hyparquet.
+ *
+ * When the file is sorted by `id` (as the GERS registry files are), row groups are
+ * pruned using the `id` column's min/max statistics so only the row group that can
+ * contain the id is fetched. Row groups without usable statistics are scanned.
+ *
+ * @param filePath - Path to the parquet file (relative to the S3 bucket)
+ * @param id - The id to match (case-insensitive)
+ * @param columns - Optional list of columns to read (all columns if omitted)
+ * @returns The matching row, or null if not found
+ */
+export async function findRowById(
+  filePath: string,
+  id: string,
+  columns?: string[]
+): Promise<Record<string, unknown> | null> {
+  const url = `${S3_BASE_URL}/${filePath}`;
+  const idLower = id.toLowerCase();
+
+  const file = await asyncBufferFromUrl({ url });
+  const metadata = await parquetMetadataAsync(file);
+
+  const ranges: RowRange[] = [];
+  let cursor = 0;
+  for (const rowGroup of metadata.row_groups) {
+    const rowCount = Number(rowGroup.num_rows);
+    const start = cursor;
+    const end = start + rowCount;
+    cursor = end;
+
+    const idStats = columnStringMinMax(rowGroup, 'id');
+    // Prune only when stats are present; ids are lowercase UUIDs, so a plain
+    // lexicographic comparison against the row group's [min, max] is valid.
+    if (idStats && (idLower < idStats.min || idLower > idStats.max)) {
+      continue;
+    }
+    ranges.push([start, end]);
+  }
+
+  for (const [rowStart, rowEnd] of ranges) {
+    const rows = (await parquetReadObjects({
+      file,
+      metadata,
+      compressors,
+      columns,
+      rowStart,
+      rowEnd,
+    })) as Record<string, unknown>[];
+
+    for (const row of rows) {
+      if ((row.id as string | undefined)?.toLowerCase() === idLower) {
+        return row;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Read a single feature by its ID from a GeoParquet file, using hyparquet.
+ *
+ * When the feature's bounding box is known (from the GERS registry), row groups
+ * are pruned to only those whose spatial extent contains it, so a lookup in a
+ * large file reads just a few row groups over HTTP range requests. Without a
+ * bbox, the whole file is scanned (correct, but slower).
+ *
+ * @param filePath - Path to the parquet file (relative to the S3 bucket)
+ * @param id - The feature ID to match (case-insensitive)
+ * @param bbox - Optional known bounding box of the feature, used to prune row groups
+ * @returns The matching feature, or null if not found
+ */
+export async function readFeatureByIdFromGeoParquet(
+  filePath: string,
+  id: string,
+  bbox?: BoundingBox
+): Promise<Feature | null> {
+  const url = `${S3_BASE_URL}/${filePath}`;
+  const idLower = id.toLowerCase();
+
+  const file = await asyncBufferFromUrl({ url });
+  const metadata = await parquetMetadataAsync(file);
+
+  const ranges: RowRange[] = bbox
+    ? intersectingRowRanges(metadata, bbox)
+    : [[0, Number(metadata.num_rows)]];
+
+  for (const [rowStart, rowEnd] of ranges) {
+    const rows = (await parquetReadObjects({
+      file,
+      metadata,
+      compressors,
+      rowStart,
+      rowEnd,
+    })) as Record<string, unknown>[];
+
+    for (const row of rows) {
+      if ((row.id as string | undefined)?.toLowerCase() !== idLower) {
+        continue;
+      }
+
+      const geometry = normalizeGeometry(row.geometry);
+      if (!geometry) {
+        return null;
+      }
+
+      const properties: Record<string, unknown> = {};
+      for (const key of Object.keys(row)) {
+        if (key !== 'geometry' && key !== 'bbox') {
+          properties[key] = row[key];
+        }
+      }
+
+      const bboxTuple =
+        rowBboxTuple(
+          row.bbox as { xmin?: number; ymin?: number; xmax?: number; ymax?: number } | null
+        ) ?? (bbox ? [bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax] : null);
+
+      return {
+        type: 'Feature',
+        id: idLower,
+        geometry,
+        properties,
+        bbox: bboxTuple ?? undefined,
+      };
+    }
+  }
+
+  return null;
 }

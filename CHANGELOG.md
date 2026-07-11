@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1]
+
+### Fixed
+- **`getFeatureByGersId` no longer crashes or hangs.** Both of its parquet reads
+  (the GERS registry lookup and the feature read) used parquet-wasm, which panicked
+  ("unreachable") on large files and had no pushdown. Both now use hyparquet: the
+  registry read prunes row groups by the id-sorted `id` column statistics, and the
+  feature read prunes by the feature's bounding box (from the registry).
+- **`getFeatureByGersId` returned a 404** because `queryGersRegistry` built
+  `filepath` with the bucket name prefixed, which then double-prefixed against the
+  S3 base URL. `filepath` is now bucket-relative (consistent with the STAC bbox
+  index). Note: this changes the string returned in `GersRegistryResult.filepath`.
+
+### Removed
+- **DuckDB-WASM path.** It only ever initialized in browsers (CDN worker) and is now
+  fully superseded by hyparquet's pushdown, so `src/duckdb.ts` and the optional
+  `@duckdb/duckdb-wasm` peer dependency are gone. `closeDb()` is kept as a no-op for
+  backwards compatibility (reads are now stateless).
+
+### Changed
+- hyparquet / hyparquet-compressors are now marked external in the build (not bundled).
+
 ## [0.4.0]
 
 ### Changed
