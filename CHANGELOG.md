@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2]
+
+### Documentation
+- Clarify that GERS ID resolution (`getFeatureByGersId` / `queryGersRegistry`) is
+  limited to registry-indexed types (places, buildings, divisions, transportation).
+  Valid GERS IDs not in the registry — addresses and base-theme features
+  (infrastructure, land, land use, land cover, water, bathymetry) — return `null`
+  and should be read positionally via `readByBbox` instead.
+
 ## [0.4.1]
 
 ### Fixed

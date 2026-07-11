@@ -55,8 +55,13 @@ function binarySearchManifest(manifest: [string, string][], gersId: string): str
 /**
  * Query the GERS registry to get metadata for a given GERS ID.
  *
+ * Resolution is limited to feature types the Overture GERS registry indexes:
+ * places, buildings, divisions, and transportation (segments, connectors). Valid
+ * GERS IDs that are not in the registry — notably addresses and the base theme
+ * (infrastructure, land, land use, land cover, water, bathymetry) — return null.
+ *
  * @param gersId - The GERS ID to look up (UUID format)
- * @returns Registry result with filepath and bbox, or null if not found
+ * @returns Registry result with filepath and bbox, or null if not in the registry
  */
 export async function queryGersRegistry(gersId: string): Promise<GersRegistryResult | null> {
   if (!isValidGersId(gersId)) {
@@ -159,9 +164,16 @@ export async function queryGersRegistry(gersId: string): Promise<GersRegistryRes
 /**
  * Fetch a feature by its GERS ID.
  *
+ * Resolution goes through the Overture GERS registry, so only registry-indexed
+ * types resolve: places, buildings, divisions, and transportation (segments,
+ * connectors). Valid GERS IDs that are not in the registry — notably addresses
+ * and base-theme features (infrastructure, land, land use, land cover, water,
+ * bathymetry) — return null. Those features can still be read positionally via
+ * {@link readByBbox} / {@link readByBboxAll}.
+ *
  * @param gersId - The GERS ID to look up (UUID format)
  * @param options - Optional configuration (registryResult to skip registry lookup)
- * @returns The GeoJSON Feature, or null if not found
+ * @returns The GeoJSON Feature, or null if not found or not in the registry
  */
 export async function getFeatureByGersId(
   gersId: string,
