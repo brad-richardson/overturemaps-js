@@ -13,7 +13,8 @@ npm install @bradrichardson/overturemaps
 ## Features
 
 - **STAC Integration**: Dynamically discover available releases (no hardcoded versions)
-- **GERS Lookup**: Fetch features by Global Entity Reference System ID using hyparquet
+- **GERS Lookup**: Fetch features by Global Entity Reference System ID
+- **Bounding-box queries**: Read features by type within a bbox, with row-group pruning — only the row groups whose spatial extent intersects the query are fetched, so even large types (e.g. `address`) are read efficiently over HTTP range requests
 - **TypeScript First**: Full type definitions and excellent IDE support
 
 ## Usage

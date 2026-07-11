@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### Changed
+- **Bounding-box reads now use hyparquet with row-group pruning.** `readByBbox` /
+  `readByBboxAll` read each data file's parquet metadata, keep only the row groups
+  whose `bbox` column statistics intersect the query, and fetch just those byte
+  ranges. This replaces the parquet-wasm streaming path (which had no spatial
+  pushdown and streamed entire files). parquet-wasm is still used to read the
+  small STAC `collections.parquet` index.
+
+### Fixed
+- **Large single-file types (e.g. `address`) now work.** parquet-wasm's HTTP
+  streaming crashed ("unreachable") on large files (the `address` file is ~674 MB
+  with 256 row groups); with pruning, a city-scale bbox reads ~3 of 256 row groups
+  in a few seconds. This resolves the known issue noted in 0.3.4.
+
+### Added
+- `hyparquet` and `hyparquet-compressors` dependencies (ZSTD support for Overture's
+  `.zstd.parquet` files).
+
 ## [0.3.4]
 
 ### Fixed

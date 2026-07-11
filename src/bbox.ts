@@ -1,19 +1,18 @@
 /**
  * Bounding box-based data retrieval for Overture Maps
  *
- * Allows fetching features by type within a geographic bounding box,
- * using STAC to discover intersecting files. Prefers DuckDB-WASM for efficient
- * predicate pushdown queries when available, falls back to parquet-wasm.
+ * Allows fetching features by type within a geographic bounding box. STAC is used
+ * to discover which data files intersect the query (their small `collections.parquet`
+ * index is read with parquet-wasm), and matching features are read from those files
+ * with hyparquet, which prunes to only the row groups whose spatial extent overlaps
+ * the bounding box.
  */
 
-import { tableFromIPC } from 'apache-arrow';
-import type { Table as ArrowTable, StructRowProxy } from 'apache-arrow';
-import { S3_BASE_URL, STAC_BASE_URL } from './constants.js';
-import { isDuckDBAvailable, queryParquetWithBbox } from './duckdb.js';
-import { getParquetWasm, readParquetFromUrl } from './parquet.js';
+import { STAC_BASE_URL } from './constants.js';
+import { readFeaturesFromGeoParquet } from './geoparquet.js';
+import { readParquetFromUrl } from './parquet.js';
 import { getLatestRelease } from './stac.js';
 import type { BoundingBox, Feature, OvertureType } from './types.js';
-import { wkbToGeoJSON } from './wkb.js';
 
 /**
  * Asset entry in the STAC collections.parquet.
@@ -138,199 +137,11 @@ export async function getFilesFromStac(
 }
 
 /**
- * Convert a DuckDB row to a GeoJSON Feature
- */
-function duckdbRowToFeature(row: Record<string, unknown>): Feature | null {
-  // Get bbox from the row
-  const rowBbox = row.bbox as { xmin?: number; ymin?: number; xmax?: number; ymax?: number } | null;
-
-  // Get geometry (WKB bytes)
-  const geometryBytes = row.geometry as Uint8Array | null;
-  if (!geometryBytes) {
-    return null;
-  }
-
-  const geometry = wkbToGeoJSON(geometryBytes);
-  if (!geometry) {
-    return null;
-  }
-
-  // Build properties from all columns except geometry and bbox
-  const properties: Record<string, unknown> = {};
-  for (const key of Object.keys(row)) {
-    if (key !== 'geometry' && key !== 'bbox') {
-      properties[key] = row[key];
-    }
-  }
-
-  // Build the feature
-  const feature: Feature = {
-    type: 'Feature',
-    id: row.id as string | undefined,
-    geometry,
-    properties,
-    bbox:
-      rowBbox && rowBbox.xmin != null && rowBbox.ymin != null && rowBbox.xmax != null && rowBbox.ymax != null
-        ? [rowBbox.xmin, rowBbox.ymin, rowBbox.xmax, rowBbox.ymax]
-        : undefined,
-  };
-
-  return feature;
-}
-
-/**
- * Read features from a parquet file using DuckDB-WASM with predicate pushdown.
- * This is significantly faster for bbox queries as it only reads relevant row groups.
- */
-async function* readFeaturesFromFileDuckDB(
-  filePath: string,
-  bbox: BoundingBox,
-  limit?: number
-): AsyncGenerator<Feature, void, unknown> {
-  const url = `${S3_BASE_URL}/${filePath}`;
-
-  const rows = await queryParquetWithBbox(url, bbox, { limit });
-
-  for (const row of rows) {
-    const feature = duckdbRowToFeature(row);
-    if (feature) {
-      yield feature;
-    }
-  }
-}
-
-/**
- * Convert an Arrow row to a GeoJSON Feature
- */
-function arrowRowToFeature(row: StructRowProxy, queryBbox: BoundingBox): Feature | null {
-  // Get bbox from the row
-  const rowBbox = row.bbox as { xmin?: number; ymin?: number; xmax?: number; ymax?: number } | null;
-
-  // Check bbox intersection
-  if (
-    !rowBbox ||
-    rowBbox.xmin == null ||
-    rowBbox.ymin == null ||
-    rowBbox.xmax == null ||
-    rowBbox.ymax == null
-  ) {
-    return null;
-  }
-
-  if (
-    !bboxIntersects(queryBbox, {
-      xmin: rowBbox.xmin,
-      ymin: rowBbox.ymin,
-      xmax: rowBbox.xmax,
-      ymax: rowBbox.ymax,
-    })
-  ) {
-    return null;
-  }
-
-  // Get geometry (WKB bytes)
-  const geometryBytes = row.geometry as Uint8Array | null;
-  if (!geometryBytes) {
-    return null;
-  }
-
-  const geometry = wkbToGeoJSON(geometryBytes);
-  if (!geometry) {
-    return null;
-  }
-
-  // Build properties from all columns except geometry and bbox
-  const properties: Record<string, unknown> = {};
-  const rowObj = row.toJSON() as Record<string, unknown>;
-  for (const key of Object.keys(rowObj)) {
-    if (key !== 'geometry' && key !== 'bbox') {
-      properties[key] = rowObj[key];
-    }
-  }
-
-  // Build the feature
-  const feature: Feature = {
-    type: 'Feature',
-    id: row.id as string | undefined,
-    geometry,
-    properties,
-    bbox: [rowBbox.xmin, rowBbox.ymin, rowBbox.xmax, rowBbox.ymax],
-  };
-
-  return feature;
-}
-
-/**
- * Read features from a single parquet file using parquet-wasm streaming.
- * Yields record batches as they are read, similar to Python's record_batch_reader.
- *
- * @param filePath - Path to the parquet file (relative to S3 bucket)
- * @param bbox - Bounding box to filter features
- * @param limit - Optional limit on number of rows to read from parquet
- * @returns Async generator yielding features from the file
- */
-async function* readFeaturesFromFileStream(
-  filePath: string,
-  bbox: BoundingBox,
-  limit?: number
-): AsyncGenerator<Feature, void, unknown> {
-  const url = `${S3_BASE_URL}/${filePath}`;
-
-  const parquetWasm = await getParquetWasm();
-
-  // Open the parquet file from URL (uses HTTP range requests)
-  const parquetFile = await parquetWasm.ParquetFile.fromUrl(url);
-
-  try {
-    // Get a stream of record batches
-    const stream = await parquetFile.stream({
-      batchSize: 1024, // Process 1024 rows at a time
-      concurrency: 4, // Concurrent HTTP requests
-      limit, // Native limit support in parquet-wasm
-    });
-
-    // Use reader to iterate over the stream (ReadableStream doesn't have async iterator in all environments)
-    const reader = stream.getReader();
-    try {
-      while (true) {
-        const { done, value: wasmRecordBatch } = await reader.read();
-        if (done) break;
-
-        // Convert WASM RecordBatch to Arrow JS Table
-        const ipcStream = wasmRecordBatch.intoIPCStream();
-        const arrowTable: ArrowTable = tableFromIPC(ipcStream);
-
-        // Iterate through rows in the batch
-        for (const row of arrowTable) {
-          const feature = arrowRowToFeature(row, bbox);
-          if (feature) {
-            yield feature;
-          }
-        }
-      }
-    } finally {
-      // If the consumer stops early (e.g. hits a limit), the generator is
-      // returned mid-stream while parquet-wasm still has concurrent range-request
-      // tasks in flight. Freeing the file with tasks pending causes those tasks to
-      // call back into freed WASM memory and panic ("unreachable"). Cancel the
-      // stream and await it so in-flight tasks settle before we free below.
-      try {
-        await reader.cancel();
-      } catch {
-        // Cancelling an already-closed stream is a no-op; ignore.
-      }
-    }
-  } finally {
-    // Clean up WASM resources
-    parquetFile.free();
-  }
-}
-
-/**
  * Read Overture features by type within a bounding box.
  *
- * This function discovers relevant parquet files using the STAC index,
- * then streams record batches from each file, similar to Python's record_batch_reader.
+ * This function discovers relevant parquet files using the STAC index, then reads
+ * matching features from each file with hyparquet, pruning to only the row groups
+ * whose spatial extent intersects the bounding box.
  *
  * Note: This function uses fail-fast error handling. If reading any file fails,
  * the entire operation stops and throws an error. Partial results are not returned.
@@ -396,21 +207,13 @@ export async function* readByBbox(
     return; // No intersecting files found
   }
 
-  // Check if DuckDB is available for faster predicate pushdown queries
-  const useDuckDB = await isDuckDBAvailable();
-
-  // Stream features from each file
+  // Read features from each file, pruning to intersecting row groups via hyparquet.
   let count = 0;
   for (const filePath of filePaths) {
     // Calculate remaining limit for this file
     const remainingLimit = limit !== undefined ? limit - count : undefined;
 
-    // Use DuckDB if available, otherwise fall back to parquet-wasm
-    const featureGenerator = useDuckDB
-      ? readFeaturesFromFileDuckDB(filePath, bbox, remainingLimit)
-      : readFeaturesFromFileStream(filePath, bbox, remainingLimit);
-
-    for await (const feature of featureGenerator) {
+    for await (const feature of readFeaturesFromGeoParquet(filePath, bbox, remainingLimit)) {
       yield feature;
       count++;
       if (limit !== undefined && count >= limit) {

@@ -1,6 +1,6 @@
 {
   "name": "@bradrichardson/overturemaps",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "Unofficial JavaScript/TypeScript client for Overture Maps Foundation data - inspired by overturemaps-py",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -57,6 +57,8 @@
     "@loaders.gl/core": "^4.3.4",
     "@loaders.gl/wkt": "^4.3.4",
     "apache-arrow": "^21.1.0",
+    "hyparquet": "^1.26.2",
+    "hyparquet-compressors": "^1.1.1",
     "parquet-wasm": "^0.7.1"
   },
   "devDependencies": {
