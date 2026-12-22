@@ -91,13 +91,13 @@ export async function getLatestRelease(): Promise<string> {
 export async function getAvailableReleases(): Promise<[string[], string]> {
   const catalog = await getStacCatalog();
 
-  // Extract release versions from child links
-  // Links look like: {"rel": "child", "href": "./2024-12-18.0/catalog.json"}
+  // Extract release versions from child links. The catalog has published both
+  // relative ("./2024-12-18.0/catalog.json") and absolute
+  // ("https://stac.overturemaps.org/2024-12-18.0/catalog.json") hrefs.
   const releases = catalog.links
     .filter((link) => link.rel === 'child')
     .map((link) => {
-      // Extract version from href like "./2024-12-18.0/catalog.json"
-      const match = link.href.match(/\.\/([^/]+)\/catalog\.json/);
+      const match = link.href.match(/(?:^|\/)([^/]+)\/catalog\.json$/);
       return match ? match[1] : null;
     })
     .filter((version): version is string => version !== null)
