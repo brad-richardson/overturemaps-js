@@ -76,9 +76,11 @@ def pick(table: pa.Table, count: int) -> pa.Table:
 
 
 def write(key: str, groups: list[pa.Table], page_index: bool = False) -> None:
+    """Write a file; with a page index, each row gets its own page."""
     path = OUT / "s3" / key
     path.parent.mkdir(parents=True, exist_ok=True)
-    with pq.ParquetWriter(path, groups[0].schema, compression="zstd", store_schema=False, write_page_index=page_index) as writer:
+    pages = {"write_page_index": True, "data_page_size": 1, "write_batch_size": 1} if page_index else {}
+    with pq.ParquetWriter(path, groups[0].schema, compression="zstd", store_schema=False, **pages) as writer:
         for group in groups:
             writer.write_table(group, row_group_size=len(group))
         geo = (groups[0].schema.metadata or {}).get(b"geo")
@@ -150,6 +152,7 @@ def main() -> None:
     for gers_id in ids:
         name = next(name for name, last in manifest if gers_id <= last)
         wanted.setdefault(name, []).append(gers_id)
+    removed: list[str] = []
     for name, file_ids in wanted.items():
         source = pq.ParquetFile(s3.open_input_file(f"{BUCKET}/registry/{name}"))
         column = next(i for i in range(source.metadata.num_columns) if source.metadata.schema.column(i).path == "id")
@@ -163,8 +166,12 @@ def main() -> None:
                     if at >= 0:
                         groups.append(table.slice(max(0, at - 2), 4))
         write(f"registry/{name}", groups, page_index=True)
+        # Features that are not in the release any more have no path.
+        rows = pa.concat_tables(groups)
+        removed += rows.filter(pc.is_null(rows["path"]))["id"].to_pylist()
 
-    (OUT / "ids.json").write_text(json.dumps(dict(zip(GERS_TYPES, ids)), indent=2) + "\n")
+    named = dict(zip(GERS_TYPES, ids)) | {"removed": removed[0]}
+    (OUT / "ids.json").write_text(json.dumps(named, indent=2) + "\n")
 
 
 main()
