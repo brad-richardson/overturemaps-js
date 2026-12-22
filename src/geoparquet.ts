@@ -36,6 +36,9 @@ async function openFile(filePath: string, options: RequestOptions): Promise<Asyn
     (response) => Number(response.headers.get('Content-Length')),
     { ...options, method: 'HEAD' }
   );
+  if (!byteLength) {
+    throw new Error(`The server did not tell the size of the file: ${url}`);
+  }
   return {
     byteLength,
     slice: (start, end = byteLength) =>

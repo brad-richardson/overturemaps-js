@@ -101,7 +101,7 @@ export async function queryGersRegistry(
   }
 
   // Query the registry file for this GERS ID. Registry files are id-sorted, so
-  // hyparquet prunes to the single row group that can contain the id.
+  // only the pages that can contain the id are read.
   let row: Record<string, unknown> | null;
   try {
     row = await findRowById(
