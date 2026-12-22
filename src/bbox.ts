@@ -8,15 +8,26 @@
  */
 
 import { readFeaturesFromGeoParquet } from './geoparquet.js';
-import { getLatestRelease, getReleaseFiles, type ReleaseFile } from './stac.js';
+import { OvertureHttpError, type RequestOptions, withContext } from './http.js';
+import {
+  getAvailableReleases,
+  getLatestRelease,
+  getReleaseFiles,
+  type ReleaseFile,
+} from './stac.js';
 import type { BoundingBox, Feature, OvertureType } from './types.js';
 
 /**
  * Options for readByBbox
  */
-export interface ReadByBboxOptions {
+export interface ReadByBboxOptions extends RequestOptions {
   /** Maximum number of features to return. If not specified, all features are returned. */
   limit?: number;
+  /**
+   * Release to read, such as "2026-12-16.0". The latest if not specified. See
+   * {@link getAvailableReleases} for the ones that Overture still serves.
+   */
+  release?: string;
 }
 
 /**
@@ -36,26 +47,38 @@ function bboxIntersects(a: BoundingBox, b: BoundingBox): boolean {
  * @param overtureType - The Overture feature type
  * @param bbox - Bounding box to filter by
  * @param release - Release version string (e.g., "2024-12-18.0")
+ * @param options - Optional cancellation signal
  * @returns List of S3 file paths that intersect with the bbox
+ * @throws Error if the release does not exist or does not have the type
  */
 export async function getFilesFromStac(
   overtureType: OvertureType,
   bbox: BoundingBox,
-  release: string
+  release: string,
+  options: RequestOptions = {}
 ): Promise<string[]> {
   let files: ReleaseFile[];
   try {
-    files = await getReleaseFiles(release);
+    files = await getReleaseFiles(release, options);
   } catch (error) {
-    throw new Error(
-      `Failed to fetch STAC collections index: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
-    );
+    if (error instanceof OvertureHttpError && error.status === 404) {
+      const [releases] = await getAvailableReleases(options);
+      throw new Error(
+        `Overture release "${release}" was not found. Available: ${releases.join(', ')}`,
+        { cause: error }
+      );
+    }
+    throw withContext('Failed to fetch STAC collections index', error, options.signal);
   }
 
-  return files
-    .filter((file) => file.type === overtureType && bboxIntersects(bbox, file.bbox))
-    .map((file) => file.path);
+  const ofType = files.filter((file) => file.type === overtureType);
+  if (ofType.length === 0) {
+    const types = [...new Set(files.map((file) => file.type))].sort();
+    throw new Error(
+      `Overture release "${release}" has no type "${overtureType}". It has: ${types.join(', ')}`
+    );
+  }
+  return ofType.filter((file) => bboxIntersects(bbox, file.bbox)).map((file) => file.path);
 }
 
 /**
@@ -70,7 +93,7 @@ export async function getFilesFromStac(
  *
  * @param overtureType - The Overture feature type to query
  * @param bbox - Geographic bounding box to filter by
- * @param options - Optional configuration including limit
+ * @param options - Optional limit, release and cancellation signal
  * @returns Async generator yielding features within the bounding box
  * @throws Error if the release cannot be fetched, STAC index fails, or any file read fails
  *
@@ -96,10 +119,10 @@ export async function* readByBbox(
   bbox: BoundingBox,
   options: ReadByBboxOptions = {}
 ): AsyncGenerator<Feature, void, unknown> {
-  const { limit } = options;
+  const { limit, signal } = options;
 
-  // Validate bbox order
-  if (bbox.xmin >= bbox.xmax || bbox.ymin >= bbox.ymax) {
+  // Validate bbox order. This also rejects missing and NaN values.
+  if (!(bbox.xmin < bbox.xmax && bbox.ymin < bbox.ymax)) {
     throw new Error(
       'Invalid bounding box: xmin must be less than xmax, ymin must be less than ymax'
     );
@@ -112,19 +135,21 @@ export async function* readByBbox(
     );
   }
 
-  // Get the latest release
-  let release: string;
-  try {
-    release = await getLatestRelease();
-  } catch (error) {
-    throw new Error(
-      `Failed to get latest release: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
-    );
+  if (limit !== undefined && limit <= 0) {
+    return;
+  }
+
+  let release = options.release;
+  if (release === undefined) {
+    try {
+      release = await getLatestRelease({ signal });
+    } catch (error) {
+      throw withContext('Failed to get latest release', error, signal);
+    }
   }
 
   // Use STAC index to find files that intersect with bbox
-  const filePaths = await getFilesFromStac(overtureType, bbox, release);
+  const filePaths = await getFilesFromStac(overtureType, bbox, release, { signal });
 
   if (filePaths.length === 0) {
     return; // No intersecting files found
@@ -136,12 +161,17 @@ export async function* readByBbox(
     // Calculate remaining limit for this file
     const remainingLimit = limit !== undefined ? limit - count : undefined;
 
-    for await (const feature of readFeaturesFromGeoParquet(filePath, bbox, remainingLimit)) {
-      yield feature;
-      count++;
-      if (limit !== undefined && count >= limit) {
-        return; // Reached limit
+    const features = readFeaturesFromGeoParquet(filePath, bbox, { limit: remainingLimit, signal });
+    try {
+      for await (const feature of features) {
+        yield feature;
+        count++;
       }
+    } catch (error) {
+      throw withContext(`Failed to read ${filePath}`, error, signal);
+    }
+    if (limit !== undefined && count >= limit) {
+      return;
     }
   }
 }
@@ -157,7 +187,7 @@ export async function* readByBbox(
  *
  * @param overtureType - The Overture feature type to query
  * @param bbox - Geographic bounding box to filter by
- * @param options - Optional configuration including limit
+ * @param options - Optional limit, release and cancellation signal
  * @returns Promise resolving to array of features within the bounding box
  * @throws Error if the release cannot be fetched, STAC index fails, or any file read fails
  *

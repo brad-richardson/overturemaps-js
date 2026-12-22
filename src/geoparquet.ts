@@ -8,12 +8,13 @@
 
 import { decompress as decompressZstd } from 'fzstd';
 import {
-  asyncBufferFromUrl,
+  type AsyncBuffer,
   type Compressors,
   parquetMetadataAsync,
   parquetReadObjects,
 } from 'hyparquet';
 import { S3_BASE_URL } from './constants.js';
+import { request, type RequestOptions } from './http.js';
 import type { BoundingBox, Feature, Geometry } from './types.js';
 
 // Overture compresses all its files with Zstandard. The hyparquet-compressors package
@@ -27,11 +28,43 @@ type RowGroup = FileMetadata['row_groups'][number];
 /** Contiguous half-open row range [start, end). */
 type RowRange = [number, number];
 
+/** Open a file in the S3 bucket for reading by byte range. */
+async function openFile(filePath: string, options: RequestOptions): Promise<AsyncBuffer> {
+  const url = `${S3_BASE_URL}/${filePath}`;
+  const byteLength = await request(
+    url,
+    (response) => Number(response.headers.get('Content-Length')),
+    { ...options, method: 'HEAD' }
+  );
+  return {
+    byteLength,
+    slice: (start, end = byteLength) =>
+      request(
+        url,
+        (response) => {
+          if (response.status !== 206) {
+            throw new Error(`Expected a part of the file, but got all of it: ${url}`);
+          }
+          return response.arrayBuffer();
+        },
+        { ...options, headers: { Range: `bytes=${start}-${end - 1}` } }
+      ),
+  };
+}
+
 /**
  * Check if two bounding boxes intersect.
  */
 function bboxIntersects(a: BoundingBox, b: BoundingBox): boolean {
   return a.xmin < b.xmax && a.xmax > b.xmin && a.ymin < b.ymax && a.ymax > b.ymin;
+}
+
+/**
+ * Check if two bounding boxes intersect or touch. Row groups are pruned with this, so
+ * that looking up a point at the very edge of its row group finds it.
+ */
+function bboxTouches(a: BoundingBox, b: BoundingBox): boolean {
+  return a.xmin <= b.xmax && a.xmax >= b.xmin && a.ymin <= b.ymax && a.ymax >= b.ymin;
 }
 
 /**
@@ -79,7 +112,7 @@ export function intersectingRowRanges(metadata: FileMetadata, bbox: BoundingBox)
       ? { xmin: xmin.min, ymin: ymin.min, xmax: xmax.max, ymax: ymax.max }
       : null;
 
-    if (!groupBbox || bboxIntersects(bbox, groupBbox)) {
+    if (!groupBbox || bboxTouches(bbox, groupBbox)) {
       const previous = ranges[ranges.length - 1];
       if (previous && previous[1] === start) {
         previous[1] = end; // merge with the preceding contiguous range
@@ -170,13 +203,11 @@ function rowToFeature(row: Record<string, unknown>, queryBbox: BoundingBox): Fea
  */
 export async function readSmallParquet(
   url: string,
-  columns: string[]
+  columns: string[],
+  options: RequestOptions
 ): Promise<Record<string, unknown>[]> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
-  }
-  return parquetReadObjects({ file: await response.arrayBuffer(), compressors, columns });
+  const file = await request(url, (response) => response.arrayBuffer(), options);
+  return parquetReadObjects({ file, compressors, columns });
 }
 
 /**
@@ -186,16 +217,14 @@ export async function readSmallParquet(
  *
  * @param filePath - Path to the parquet file (relative to the S3 bucket)
  * @param bbox - Bounding box to filter features
- * @param limit - Optional cap on the number of features to yield
+ * @param options - Optional cap on the number of features to yield, and cancellation
  */
 export async function* readFeaturesFromGeoParquet(
   filePath: string,
   bbox: BoundingBox,
-  limit?: number
+  { limit, ...options }: { limit?: number } & RequestOptions = {}
 ): AsyncGenerator<Feature, void, unknown> {
-  const url = `${S3_BASE_URL}/${filePath}`;
-
-  const file = await asyncBufferFromUrl({ url });
+  const file = await openFile(filePath, options);
   const metadata = await parquetMetadataAsync(file);
   const ranges = intersectingRowRanges(metadata, bbox);
 
@@ -212,6 +241,7 @@ export async function* readFeaturesFromGeoParquet(
     for (const row of rows) {
       const feature = rowToFeature(row, bbox);
       if (feature) {
+        options.signal?.throwIfAborted();
         yield feature;
         count++;
         if (limit !== undefined && count >= limit) {
@@ -236,9 +266,10 @@ export async function* readFeaturesFromGeoParquet(
 export async function findRowById(
   filePath: string,
   id: string,
-  columns: string[]
+  columns: string[],
+  options: RequestOptions
 ): Promise<Record<string, unknown> | null> {
-  const file = await asyncBufferFromUrl({ url: `${S3_BASE_URL}/${filePath}` });
+  const file = await openFile(filePath, options);
   const rows: Record<string, unknown>[] = await parquetReadObjects({
     file,
     compressors,
@@ -265,12 +296,12 @@ export async function findRowById(
 export async function readFeatureByIdFromGeoParquet(
   filePath: string,
   id: string,
-  bbox?: BoundingBox
+  bbox: BoundingBox | undefined,
+  options: RequestOptions
 ): Promise<Feature | null> {
-  const url = `${S3_BASE_URL}/${filePath}`;
   const idLower = id.toLowerCase();
 
-  const file = await asyncBufferFromUrl({ url });
+  const file = await openFile(filePath, options);
   const metadata = await parquetMetadataAsync(file);
 
   const ranges: RowRange[] = bbox

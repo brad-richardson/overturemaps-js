@@ -48,8 +48,16 @@ describe('getFilesFromStac', () => {
     expect(files[0]).toContain(`release/${RELEASE}/${folder}/`);
   });
 
-  it('reports a release that does not exist', async () => {
-    await expect(getFilesFromStac('place', SF, '2020-01-01.0')).rejects.toThrow('404');
+  it('names the available releases when one does not exist', async () => {
+    await expect(getFilesFromStac('place', SF, '2020-01-01.0')).rejects.toThrow(
+      'Overture release "2020-01-01.0" was not found. Available: 2026-12-16.0, 2026-11-18.0'
+    );
+  });
+
+  it('names the available types when one does not exist', async () => {
+    await expect(getFilesFromStac('places' as OvertureType, SF, RELEASE)).rejects.toThrow(
+      'has no type "places". It has: address, building, division_area, place, segment, water'
+    );
   });
 });
 
@@ -91,6 +99,27 @@ describe('readByBbox', () => {
     expect(await readByBboxAll('building', SF, { limit: 2 })).toHaveLength(2);
   });
 
+  it.each([0, -1])('reads nothing with a limit of %d', async (limit) => {
+    expect(await readByBboxAll('building', SF, { limit })).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it('reads the release that was asked for', async () => {
+    const features = await readByBboxAll('place', SF, { release: RELEASE });
+    expect(features.length).toBeGreaterThan(0);
+    // The catalog is only needed to find the latest release.
+    expect(requests.some(({ url }) => url.endsWith('/catalog.json'))).toBe(false);
+    await expect(readByBboxAll('place', SF, { release: '2020-01-01.0' })).rejects.toThrow(
+      'was not found'
+    );
+  });
+
+  it('downloads the file index once', async () => {
+    await readByBboxAll('place', SF);
+    await readByBboxAll('building', SF);
+    expect(requests.filter(({ url }) => url.endsWith('collections.parquet'))).toHaveLength(1);
+  });
+
   it('can be stopped early', async () => {
     const seen: Feature[] = [];
     for await (const feature of readByBbox('building', SF)) {
@@ -108,6 +137,7 @@ describe('readByBbox', () => {
   it.each([
     [{ xmin: 10, ymin: 10, xmax: 5, ymax: 20 }, 'Invalid bounding box'],
     [{ xmin: 5, ymin: 20, xmax: 10, ymax: 20 }, 'Invalid bounding box'],
+    [{ xmin: NaN, ymin: 10, xmax: 5, ymax: 20 }, 'Invalid bounding box'],
     [{ xmin: -190, ymin: 10, xmax: 5, ymax: 20 }, 'out of valid geographic range'],
   ])('rejects the bounding box %j', async (bbox, message) => {
     await expect(readByBboxAll('place', bbox)).rejects.toThrow(message);
