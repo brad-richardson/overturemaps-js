@@ -64,7 +64,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@loaders.gl/core": "^4.3.4",
+    "@loaders.gl/core": "^5.0.11",
     "@loaders.gl/wkt": "^4.3.4",
     "apache-arrow": "^21.1.0",
     "hyparquet": "^1.26.2",
