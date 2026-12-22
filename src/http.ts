@@ -27,12 +27,18 @@ const MAX_RETRIES = 3;
 const FIRST_RETRY_MS = 250;
 /** Give up instead of waiting when a server asks for a longer pause than this. */
 const MAX_RETRY_AFTER_MS = 30_000;
+/**
+ * An attempt that fails after longer than this is not retried. Large reads have no
+ * timeout, because in browsers they can wait a long time for a free connection. But a
+ * connection that hangs until the browser or Node gives up should not do so four times.
+ */
+const MAX_RETRIED_ATTEMPT_MS = 60_000;
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 interface FetchOptions extends RequestOptions {
   method?: 'GET' | 'HEAD';
   headers?: Record<string, string>;
-  /** Limit for one attempt, including its body. A timeout is not retried. */
+  /** Limit for one attempt, including its body, for small files. It is not retried. */
   timeoutMs?: number;
 }
 
@@ -47,6 +53,7 @@ export async function request<T>(
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
+    const startedAt = Date.now();
     const timeout = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
     const signals = [signal, timeout].filter((s) => s !== undefined);
 
@@ -68,11 +75,13 @@ export async function request<T>(
         throw new Error(`Request timed out after ${timeoutMs}ms: ${url}`, { cause: error });
       }
       // fetch rejects with a TypeError when the network fails.
-      const retryable =
+      const temporary =
         error instanceof OvertureHttpError
           ? RETRY_STATUSES.has(error.status)
           : error instanceof TypeError;
-      if (!retryable || attempt >= MAX_RETRIES || (retryAfterMs ?? 0) > MAX_RETRY_AFTER_MS) {
+      const tooLong =
+        Date.now() - startedAt > MAX_RETRIED_ATTEMPT_MS || (retryAfterMs ?? 0) > MAX_RETRY_AFTER_MS;
+      if (!temporary || tooLong || attempt >= MAX_RETRIES) {
         throw error;
       }
       // Wait 50-100% of 250, 500, then 1000 ms, so that clients do not retry in step.

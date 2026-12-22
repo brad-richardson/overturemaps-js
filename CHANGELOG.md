@@ -16,7 +16,8 @@ Nothing was removed or renamed, and results are the same. See
   the newest.
 - Every function that makes requests accepts a `signal` to cancel it.
 - Network failures and the statuses 429, 500, 502, 503 and 504 are retried up to three
-  times, honouring `Retry-After`.
+  times, honouring a `Retry-After` of up to 30 seconds. When the network is blocked, a
+  call therefore fails after 0.9 to 1.75 seconds instead of at once.
 - `OvertureHttpError`, with the `status` and `url` of a failed request. Errors that add
   context have it as their `cause`.
 
@@ -42,6 +43,8 @@ Nothing was removed or renamed, and results are the same. See
 - A type that the release does not have is now an error that lists its types. Before,
   the result was empty. A release that does not exist is an error that lists the
   available ones.
+- An index without any usable data file is now an error, and is not kept in memory.
+- The index has to arrive within 30 seconds, like the catalog.
 - A file whose geometry column has no GeoParquet metadata is now an error. Before, its
   features were left out without a message. No Overture file is like this.
 - `package.json` has separate type declarations for `import` and `require`.
@@ -56,7 +59,9 @@ Nothing was removed or renamed, and results are the same. See
 - Remove any bundler configuration for `parquet-wasm`, and your own imports of
   `apache-arrow` or `@loaders.gl` if you relied on this package to install them.
 - If you match error messages, check them: failed requests now read
-  `HTTP 404 Not Found from https://…`. Prefer `error.cause.status`.
+  `HTTP 404 Not Found from https://…`. Prefer the `status` of `OvertureHttpError`. It is
+  the `cause` of errors from area queries and GERS lookups, and the error itself from
+  `getStacCatalog`, `getLatestRelease` and `getAvailableReleases`.
 - A package that names this one as a peer dependency needs `^0.5.0` in its range,
   because `^0.4.0` does not include it.
 

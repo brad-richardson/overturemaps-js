@@ -67,6 +67,10 @@ describe('getFeatureByGersId', () => {
     expect(await getFeatureByGersId(UNKNOWN)).toBeNull();
   });
 
+  it('accepts null for the options, like earlier versions', async () => {
+    expect((await getFeatureByGersId(ids.place, null))?.id).toBe(ids.place);
+  });
+
   it('rejects an invalid id', async () => {
     await expect(getFeatureByGersId('invalid')).rejects.toThrow('Invalid GERS ID format');
   });

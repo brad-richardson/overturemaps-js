@@ -207,7 +207,7 @@ function rowToFeature(row: Record<string, unknown>, queryBbox: BoundingBox): Fea
 export async function readSmallParquet(
   url: string,
   columns: string[],
-  options: RequestOptions
+  options: RequestOptions & { timeoutMs?: number }
 ): Promise<Record<string, unknown>[]> {
   const file = await request(url, (response) => response.arrayBuffer(), options);
   return parquetReadObjects({ file, compressors, columns });

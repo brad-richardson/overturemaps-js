@@ -58,8 +58,8 @@ function binarySearchManifest(manifest: [string, string][], gersId: string): str
  *
  * Resolution is limited to feature types the Overture GERS registry indexes:
  * places, buildings, divisions, and transportation (segments, connectors). Valid
- * GERS IDs that are not in the registry — notably addresses and the base theme
- * (infrastructure, land, land use, land cover, water, bathymetry) — return null.
+ * GERS IDs that are not in the registry — notably addresses, building parts and the
+ * base theme (infrastructure, land, land use, land cover, water, bathymetry) — return null.
  *
  * @param gersId - The GERS ID to look up (UUID format)
  * @param options - Optional cancellation signal
@@ -163,9 +163,9 @@ export async function queryGersRegistry(
  *
  * Resolution goes through the Overture GERS registry, so only registry-indexed
  * types resolve: places, buildings, divisions, and transportation (segments,
- * connectors). Valid GERS IDs that are not in the registry — notably addresses
- * and base-theme features (infrastructure, land, land use, land cover, water,
- * bathymetry) — return null. Those features can still be read positionally via
+ * connectors). Valid GERS IDs that are not in the registry — notably addresses,
+ * building parts and base-theme features (infrastructure, land, land use, land
+ * cover, water, bathymetry) — return null. Those features can still be read positionally via
  * {@link readByBbox} / {@link readByBboxAll}.
  *
  * @param gersId - The GERS ID to look up (UUID format)
@@ -174,7 +174,7 @@ export async function queryGersRegistry(
  */
 export async function getFeatureByGersId(
   gersId: string,
-  options: { registryResult?: GersRegistryResult } & RequestOptions = {}
+  options?: ({ registryResult?: GersRegistryResult } & RequestOptions) | null
 ): Promise<Feature | null> {
   if (!isValidGersId(gersId)) {
     throw new Error(`Invalid GERS ID format: ${gersId}. Expected UUID format.`);
@@ -182,11 +182,11 @@ export async function getFeatureByGersId(
 
   const gersIdLower = gersId.toLowerCase();
 
-  const { signal } = options;
+  const signal = options?.signal;
 
   // Get registry result (use provided or fetch)
   const registryResult =
-    options.registryResult ?? (await queryGersRegistry(gersIdLower, { signal }));
+    options?.registryResult ?? (await queryGersRegistry(gersIdLower, { signal }));
 
   if (!registryResult) {
     return null;

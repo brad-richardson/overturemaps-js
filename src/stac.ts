@@ -70,6 +70,7 @@ export async function getStacCatalog(
   forceRefresh = false,
   options: RequestOptions = {}
 ): Promise<StacCatalog> {
+  options.signal?.throwIfAborted();
   if (cachedCatalog && !forceRefresh) {
     return cachedCatalog;
   }
@@ -136,6 +137,7 @@ export async function getReleaseFiles(
   release: string,
   options: RequestOptions
 ): Promise<ReleaseFile[]> {
+  options.signal?.throwIfAborted();
   const cached = cachedFiles.get(release);
   if (cached) {
     return cached;
@@ -144,7 +146,7 @@ export async function getReleaseFiles(
   const items = (await readSmallParquet(
     `${STAC_BASE_URL}/${encodeURIComponent(release)}/collections.parquet`,
     ['type', 'collection', 'bbox', 'assets'],
-    options
+    { ...options, timeoutMs: FETCH_TIMEOUT_MS }
   )) as unknown as StacItem[];
 
   const files: ReleaseFile[] = [];

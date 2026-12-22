@@ -25,17 +25,21 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 /** Answer the first requests whose URL matches with `failures`, then serve the fixtures. */
-function failFirst(match: string, ...failures: (() => Response | Promise<Response>)[]) {
+function failFirst(
+  match: string,
+  ...failures: ((init?: RequestInit) => Response | Promise<Response>)[]
+) {
   const times: number[] = [];
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (url.includes(match)) {
       times.push(Date.now());
       const failure = failures.shift();
-      if (failure) return failure();
+      if (failure) return failure(init);
     }
     return served(url, init);
   });
@@ -45,6 +49,12 @@ function failFirst(match: string, ...failures: (() => Response | Promise<Respons
 const status = (code: number, headers?: HeadersInit) => () =>
   new Response('', { status: code, headers });
 const networkError = () => Promise.reject(new TypeError('fetch failed'));
+
+/** Never answers. Only cancelling the request ends it. */
+const hang = (init?: RequestInit) =>
+  new Promise<Response>((_, reject) => {
+    init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason as Error));
+  });
 
 /** Run timers until a promise settles, so that retries take no real time. */
 async function settle<T>(promise: Promise<T>): Promise<T> {
@@ -88,6 +98,16 @@ describe('retries', () => {
     expect(times).toHaveLength(2);
   });
 
+  it.each([
+    [0, [125, 250, 500]],
+    [1, [250, 500, 1000]],
+  ])('waits longer before each retry (random number %d)', async (random, pauses) => {
+    vi.spyOn(Math, 'random').mockReturnValue(random);
+    const times = failFirst('catalog.json', status(503), networkError, status(503));
+    await settle(getLatestRelease());
+    expect(times.slice(1).map((time, i) => time - times[i])).toEqual(pauses);
+  });
+
   it('gives up after three retries, with the status and URL in the error', async () => {
     const times = failFirst('catalog.json', ...Array.from({ length: 9 }, () => status(503)));
     const error = await settle(getStacCatalog().catch((e: unknown) => e));
@@ -118,12 +138,51 @@ describe('retries', () => {
   });
 });
 
+describe('requests that hang', () => {
+  beforeEach(() => {
+    // The real one does not use the fake timers.
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+      return controller.signal;
+    });
+  });
+
+  it.each(['catalog.json', 'collections.parquet'])(
+    'gives up on %s after 30 seconds, without a retry',
+    async (file) => {
+      const start = Date.now();
+      const times = failFirst(file, hang);
+      await expect(settle(readByBboxAll('place', SF))).rejects.toThrow(
+        /Request timed out after 30000ms: .*\/(catalog\.json|collections\.parquet)$/
+      );
+      expect(times).toHaveLength(1);
+      expect(Date.now() - start).toBeLessThan(31_000);
+    }
+  );
+
+  it('does not retry a data read that hung until the runtime gave up', async () => {
+    const giveUp = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300_000));
+      throw new TypeError('fetch failed');
+    };
+    const times = failFirst('type=place', giveUp);
+    await expect(settle(readByBboxAll('place', SF))).rejects.toThrow('fetch failed');
+    expect(times).toHaveLength(1);
+  });
+});
+
 describe('errors', () => {
   it('names the file that could not be read, and keeps the cause', async () => {
     failFirst('type=place', status(403));
     const error = await settle(readByBboxAll('place', SF).catch((e: unknown) => e));
     expect(error).toMatchObject({ message: expect.stringContaining('Failed to read release/') });
     expect((error as Error).cause).toMatchObject({ status: 403 });
+  });
+
+  it('reports a file whose size is not known', async () => {
+    failFirst('type=place', () => new Response(null));
+    await expect(settle(readByBboxAll('place', SF))).rejects.toThrow('did not tell the size');
   });
 
   it('does not accept a whole file where it asked for a part', async () => {
@@ -145,11 +204,23 @@ describe('cancellation', () => {
     expect(requests).toEqual([]);
   });
 
+  it('stops even when the answer is already in memory', async () => {
+    const southPole = { xmin: 10, ymin: -89.9, xmax: 11, ymax: -89.8 };
+    expect(await readByBboxAll('place', southPole)).toEqual([]);
+    const reason = new Error('stop');
+    const options = { signal: AbortSignal.abort(reason) };
+    await expect(getLatestRelease(options)).rejects.toBe(reason);
+    await expect(readByBboxAll('place', southPole, options)).rejects.toBe(reason);
+    await expect(
+      readByBboxAll('place', southPole, { ...options, release: '2026-12-16.0' })
+    ).rejects.toBe(reason);
+  });
+
   it('passes the signal to every request', async () => {
     const signals = new Set<AbortSignal | null | undefined>();
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      // The catalog has a timeout too, so its signal is a combined one.
-      if (!url.endsWith('catalog.json')) signals.add(init?.signal);
+      // The catalog and the index have a timeout too, so their signal is a combined one.
+      if (!url.includes('//stac.')) signals.add(init?.signal);
       return served(url, init);
     });
     const { signal } = new AbortController();

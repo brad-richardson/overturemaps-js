@@ -82,7 +82,7 @@ console.log(entry?.filepath, entry?.bbox, entry?.firstSeen, entry?.lastChanged);
 
 Both return `null` for an ID that is not in Overture's registry for the newest release.
 The registry covers places, buildings, divisions and transportation. It does not cover
-addresses and the base theme; read those by area.
+building parts, addresses and the base theme; read those by area.
 
 ## Choose a release
 
@@ -128,9 +128,18 @@ try {
 }
 ```
 
+Area queries and GERS lookups say what they were doing in the error's message, and have the
+original error as its `cause`. `getStacCatalog`, `getLatestRelease` and
+`getAvailableReleases` throw the `OvertureHttpError` itself.
+
 Network failures and the statuses 429, 500, 502, 503 and 504 are tried again up to three
-times, with a growing pause or the one the server asks for. If reading one file still
-fails, the whole call fails: you never get partial results without an error.
+times, with a growing pause or the one the server asks for. If it asks for more than 30
+seconds, the call fails at once. If reading one file still fails, the whole call fails: you
+never get partial results without an error.
+
+The catalog and the file index have to arrive within 30 seconds. Reading data has no time
+limit, so pass a `signal` as above if you need one. A request that fails after more than a
+minute is not tried again.
 
 ## Data licence
 
