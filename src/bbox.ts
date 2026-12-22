@@ -95,7 +95,8 @@ export async function getFilesFromStac(
     rows = await readParquetFromUrl(collectionsUrl);
   } catch (error) {
     throw new Error(
-      `Failed to fetch STAC collections index: ${error instanceof Error ? error.message : String(error)}`
+      `Failed to fetch STAC collections index: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
     );
   }
 
@@ -196,7 +197,8 @@ export async function* readByBbox(
     release = await getLatestRelease();
   } catch (error) {
     throw new Error(
-      `Failed to get latest release: ${error instanceof Error ? error.message : String(error)}`
+      `Failed to get latest release: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
     );
   }
 

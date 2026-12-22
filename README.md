@@ -56,9 +56,9 @@ import { queryGersRegistry } from '@bradrichardson/overturemaps';
 const result = await queryGersRegistry('08f1a4a7-5a6b-4c3d-9e2f-1a2b3c4d5e6f');
 
 if (result) {
-  console.log(result.filepath);  // S3 path to the feature
-  console.log(result.bbox);      // Bounding box
-  console.log(result.version);   // GERS version
+  console.log(result.filepath); // S3 path to the feature
+  console.log(result.bbox); // Bounding box
+  console.log(result.version); // GERS version
 }
 ```
 

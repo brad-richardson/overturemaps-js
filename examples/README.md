@@ -7,6 +7,7 @@ This directory will contain usage examples for @brad/overturemaps once the libra
 ### Basic Usage
 
 #### Download Building Footprints
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 
@@ -19,14 +20,15 @@ await client.download({
     west: -71.068,
     south: 42.353,
     east: -71.058,
-    north: 42.363
+    north: 42.363,
   },
   format: 'geojson',
-  output: 'boston-buildings.geojson'
+  output: 'boston-buildings.geojson',
 });
 ```
 
 #### Stream Points of Interest
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 
@@ -39,8 +41,8 @@ for await (const feature of client.stream({
     west: -122.5,
     south: 37.7,
     east: -122.3,
-    north: 37.9
-  }
+    north: 37.9,
+  },
 })) {
   console.log(`${feature.properties.name} - ${feature.properties.category}`);
 }
@@ -49,6 +51,7 @@ for await (const feature of client.stream({
 ### Advanced Usage
 
 #### Custom Output Stream
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 import { createWriteStream } from 'fs';
@@ -61,11 +64,12 @@ await client.download({
   type: 'transportation', // Transportation includes roads, paths, and other infrastructure
   bbox: { west: -122.5, south: 37.7, east: -122.3, north: 37.9 },
   format: 'geojsonseq',
-  output
+  output,
 });
 ```
 
 #### GERS Lookup
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 
@@ -81,6 +85,7 @@ if (feature) {
 ### Integration Examples
 
 #### With MapLibre GL JS
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 import maplibregl from 'maplibre-gl';
@@ -91,7 +96,7 @@ const client = new OvertureClient();
 const features = [];
 for await (const feature of client.stream({
   type: 'building',
-  bbox: { west: -122.5, south: 37.7, east: -122.3, north: 37.9 }
+  bbox: { west: -122.5, south: 37.7, east: -122.3, north: 37.9 },
 })) {
   features.push(feature);
 }
@@ -100,12 +105,13 @@ map.addSource('buildings', {
   type: 'geojson',
   data: {
     type: 'FeatureCollection',
-    features
-  }
+    features,
+  },
 });
 ```
 
 #### With Turf.js for Analysis
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 import * as turf from '@turf/turf';
@@ -116,7 +122,7 @@ const client = new OvertureClient();
 let totalArea = 0;
 for await (const feature of client.stream({
   type: 'building',
-  bbox: { west: -71.068, south: 42.353, east: -71.058, north: 42.363 }
+  bbox: { west: -71.068, south: 42.353, east: -71.058, north: 42.363 },
 })) {
   totalArea += turf.area(feature);
 }
@@ -124,6 +130,7 @@ console.log(`Total building area: ${totalArea} m²`);
 ```
 
 #### With GeoJSON Processing
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 
@@ -133,12 +140,12 @@ const client = new OvertureClient();
 const restaurants = [];
 for await (const feature of client.stream({
   type: 'place',
-  bbox: { west: -122.5, south: 37.7, east: -122.3, north: 37.9 }
+  bbox: { west: -122.5, south: 37.7, east: -122.3, north: 37.9 },
 })) {
   if (feature.properties.category === 'restaurant') {
     restaurants.push({
       name: feature.properties.name,
-      coordinates: feature.geometry.coordinates
+      coordinates: feature.geometry.coordinates,
     });
   }
 }
@@ -147,21 +154,23 @@ for await (const feature of client.stream({
 ### Configuration Examples
 
 #### With Custom Timeout
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 
 const client = new OvertureClient({
-  timeout: 60000,           // 60 second timeout
-  connectionTimeout: 10000  // 10 second connection timeout
+  timeout: 60000, // 60 second timeout
+  connectionTimeout: 10000, // 10 second connection timeout
 });
 ```
 
 #### Skip STAC Catalog for Direct S3 Access
+
 ```typescript
 import { OvertureClient } from '@brad/overturemaps';
 
 const client = new OvertureClient({
-  skipCatalog: true  // Direct S3 access for better performance
+  skipCatalog: true, // Direct S3 access for better performance
 });
 ```
 

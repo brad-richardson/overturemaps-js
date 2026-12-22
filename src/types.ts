@@ -72,13 +72,7 @@ export interface Feature<G extends Geometry = Geometry, P = Record<string, unkno
  * GeoJSON Geometry types
  */
 export type Geometry =
-  | Point
-  | MultiPoint
-  | LineString
-  | MultiLineString
-  | Polygon
-  | MultiPolygon
-  | GeometryCollection;
+  Point | MultiPoint | LineString | MultiLineString | Polygon | MultiPolygon | GeometryCollection;
 
 export interface Point {
   type: 'Point';
@@ -132,4 +126,3 @@ export interface GersRegistryResult {
   /** Last release this feature was modified */
   lastChanged?: string | null;
 }
-

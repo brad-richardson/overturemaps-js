@@ -40,6 +40,7 @@ npm test
 ```
 
 Run tests in watch mode during development:
+
 ```bash
 npm test -- --watch
 ```
@@ -51,6 +52,7 @@ npm run lint
 ```
 
 Fix auto-fixable linting issues:
+
 ```bash
 npm run lint -- --fix
 ```
@@ -127,6 +129,7 @@ feat: add bounding box validation
 ```
 
 Use conventional commit prefixes:
+
 - `feat:` - New features
 - `fix:` - Bug fixes
 - `docs:` - Documentation changes
