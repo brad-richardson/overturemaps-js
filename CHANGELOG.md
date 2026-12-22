@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `apache-arrow`, `@loaders.gl/core` and `@loaders.gl/wkt` are no longer dependencies.
   `fzstd` replaces `hyparquet-compressors`, which also compiled WebAssembly on import.
   Bundlers need no WASM set-up any more. Results are the same.
+- Looking up a GERS ID reads about 1 MB of the registry instead of about 33 MB.
 - The index of a release's files is kept in memory, so that only the first area query
   downloads it. `clearCache()` clears it too.
 - A file whose geometry column has no GeoParquet metadata is now an error. Before, its
