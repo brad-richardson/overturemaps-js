@@ -158,6 +158,11 @@ export async function getReleaseFiles(release: string): Promise<ReleaseFile[]> {
       files.push({ type: collection, path, bbox });
     }
   }
+  if (files.length === 0) {
+    throw new Error(
+      `The index of release "${release}" names no data files in a form this version can read`
+    );
+  }
   cachedFiles.set(release, files);
   return files;
 }

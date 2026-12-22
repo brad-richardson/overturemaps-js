@@ -87,6 +87,15 @@ describe('readByBbox', () => {
     }
   });
 
+  it('leaves out features of the same row group that are outside the area', async () => {
+    const west = { ...SF, xmax: -122.407 };
+    const all = await readByBboxAll('building', SF);
+    const inWest = all.filter(({ bbox }) => bbox![0] < west.xmax);
+    expect(inWest.length).toBeGreaterThan(0);
+    expect(inWest.length).toBeLessThan(all.length);
+    expect(await readByBboxAll('building', west)).toEqual(inWest);
+  });
+
   it('stops at the limit', async () => {
     expect(await readByBboxAll('building', SF, { limit: 2 })).toHaveLength(2);
   });
