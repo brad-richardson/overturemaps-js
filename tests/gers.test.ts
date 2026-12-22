@@ -66,12 +66,14 @@ describe('queryGersRegistry', () => {
     expect(whole).toEqual([]);
   });
 
-  it('looks for the last id of a registry file in that file', async () => {
-    const [[file, lastId]] = (await getStacCatalog()).registry!.manifest;
-    await queryGersRegistry(lastId);
-    const urls = requests.map(({ url }) => url).filter((url) => url.includes('/registry/'));
-    expect(urls.length).toBeGreaterThan(0);
-    for (const url of urls) expect(url).toContain(file);
+  it('looks for the last id of each registry file in that file', async () => {
+    const { manifest } = (await getStacCatalog()).registry!;
+    for (const [file, lastId] of manifest) {
+      requests.length = 0;
+      // Most of the files were not recorded, so reading them fails.
+      await queryGersRegistry(lastId).catch(() => null);
+      expect(requests[0].url).toMatch(new RegExp(`/registry/${file}$`));
+    }
   });
 
   it('returns null for a feature that is no longer in the release', async () => {
