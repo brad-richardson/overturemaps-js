@@ -151,13 +151,19 @@ describe('requests that hang', () => {
   it.each(['catalog.json', 'collections.parquet'])(
     'gives up on %s after 30 seconds, without a retry',
     async (file) => {
-      const start = Date.now();
-      const times = failFirst(file, hang);
+      let gaveUpAt = 0;
+      const times = failFirst(file, (init) => {
+        init!.signal!.addEventListener('abort', () => {
+          gaveUpAt = Date.now();
+        });
+        return hang(init);
+      });
       await expect(settle(readByBboxAll('place', SF))).rejects.toThrow(
         /Request timed out after 30000ms: .*\/(catalog\.json|collections\.parquet)$/
       );
       expect(times).toHaveLength(1);
-      expect(Date.now() - start).toBeLessThan(31_000);
+      // Not the whole call: the fake clock also runs while fixtures are read.
+      expect(gaveUpAt - times[0]).toBe(30_000);
     }
   );
 
