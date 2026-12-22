@@ -11,9 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `getAvailableReleases()` returned an empty list, because the Overture STAC catalog
   now publishes absolute links to its releases. Absolute and relative links both work.
+- Reading features by area failed with `require()`, because the WASM file was located
+  with `import.meta`.
 
 ### Changed
 
+- **No more WebAssembly.** hyparquet now reads the STAC index too, so `parquet-wasm`,
+  `apache-arrow`, `@loaders.gl/core` and `@loaders.gl/wkt` are no longer dependencies.
+  `fzstd` replaces `hyparquet-compressors`, which also compiled WebAssembly on import.
+  Bundlers need no WASM set-up any more. Results are the same.
+- The index of a release's files is kept in memory, so that only the first area query
+  downloads it. `clearCache()` clears it too.
+- A file whose geometry column has no GeoParquet metadata is now an error. Before, its
+  features were left out without a message. No Overture file is like this.
 - Node 22 or newer is required: Node 18 and 20 are past their end of life.
 - Errors that wrap another error now have it as their `cause`.
 - `package.json` has separate type declarations for `import` and `require`.

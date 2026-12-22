@@ -1,18 +1,25 @@
 /**
- * GeoParquet reading with bbox row-group pruning via hyparquet.
+ * Parquet reading with hyparquet.
  *
- * parquet-wasm has no spatial predicate pushdown — it streams every row group and
- * filters in JS, which is slow and unstable on large single-file types (e.g.
- * `address`, a 600+ MB file with hundreds of row groups). hyparquet exposes each
- * row group's `bbox` column statistics, so we prune to only the row groups whose
- * spatial extent intersects the query and read just those byte ranges over HTTP.
+ * hyparquet exposes the `bbox` column statistics of each row group, so only the row
+ * groups whose extent intersects the query are read, as byte ranges over HTTP. It also
+ * decodes the geometry column to GeoJSON.
  */
 
-import { parquetReadObjects, parquetMetadataAsync, asyncBufferFromUrl } from 'hyparquet';
-import { compressors } from 'hyparquet-compressors';
+import { decompress as decompressZstd } from 'fzstd';
+import {
+  asyncBufferFromUrl,
+  type Compressors,
+  parquetMetadataAsync,
+  parquetReadObjects,
+} from 'hyparquet';
 import { S3_BASE_URL } from './constants.js';
 import type { BoundingBox, Feature, Geometry } from './types.js';
-import { wkbToGeoJSON } from './wkb.js';
+
+// Overture compresses all its files with Zstandard. The hyparquet-compressors package
+// has every codec, but is several times larger and compiles WebAssembly when imported,
+// which some content security policies and edge runtimes forbid.
+const compressors: Compressors = { ZSTD: (input) => decompressZstd(input) };
 
 type FileMetadata = Awaited<ReturnType<typeof parquetMetadataAsync>>;
 type RowGroup = FileMetadata['row_groups'][number];
@@ -86,18 +93,18 @@ export function intersectingRowRanges(metadata: FileMetadata, bbox: BoundingBox)
 }
 
 /**
- * Normalize a geometry value to GeoJSON. hyparquet natively decodes GeoParquet
- * geometry columns to GeoJSON; older or non-GeoParquet files may surface raw WKB
- * bytes instead, which we decode as a fallback.
+ * Get the geometry that hyparquet decoded to GeoJSON. It does that for the geometry
+ * columns named in a file's GeoParquet metadata, which every Overture file has.
  */
-function normalizeGeometry(raw: unknown): Geometry | null {
-  if (raw instanceof Uint8Array) {
-    return wkbToGeoJSON(raw);
+function rowGeometry(row: Record<string, unknown>): Geometry | null {
+  const { geometry } = row;
+  if (geometry == null) {
+    return null;
   }
-  if (raw && typeof raw === 'object' && 'type' in raw) {
-    return raw as Geometry;
+  if (typeof geometry !== 'object' || !('type' in geometry)) {
+    throw new Error('The geometry column is not described by GeoParquet metadata');
   }
-  return null;
+  return geometry as Geometry;
 }
 
 /**
@@ -137,7 +144,7 @@ function rowToFeature(row: Record<string, unknown>, queryBbox: BoundingBox): Fea
     return null;
   }
 
-  const geometry = normalizeGeometry(row.geometry);
+  const geometry = rowGeometry(row);
   if (!geometry) {
     return null;
   }
@@ -156,6 +163,20 @@ function rowToFeature(row: Record<string, unknown>, queryBbox: BoundingBox): Fea
     properties,
     bbox: bboxTuple,
   };
+}
+
+/**
+ * Read some columns of a small Parquet file that is downloaded whole.
+ */
+export async function readSmallParquet(
+  url: string,
+  columns: string[]
+): Promise<Record<string, unknown>[]> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+  }
+  return parquetReadObjects({ file: await response.arrayBuffer(), compressors, columns });
 }
 
 /**
@@ -316,7 +337,7 @@ export async function readFeatureByIdFromGeoParquet(
         continue;
       }
 
-      const geometry = normalizeGeometry(row.geometry);
+      const geometry = rowGeometry(row);
       if (!geometry) {
         return null;
       }

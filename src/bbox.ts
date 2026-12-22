@@ -2,52 +2,14 @@
  * Bounding box-based data retrieval for Overture Maps
  *
  * Allows fetching features by type within a geographic bounding box. STAC is used
- * to discover which data files intersect the query (their small `collections.parquet`
- * index is read with parquet-wasm), and matching features are read from those files
- * with hyparquet, which prunes to only the row groups whose spatial extent overlaps
- * the bounding box.
+ * to discover which data files intersect the query, from its small `collections.parquet`
+ * index, and matching features are read from those files, pruning to only the row groups
+ * whose spatial extent overlaps the bounding box.
  */
 
-import { STAC_BASE_URL } from './constants.js';
 import { readFeaturesFromGeoParquet } from './geoparquet.js';
-import { readParquetFromUrl } from './parquet.js';
-import { getLatestRelease } from './stac.js';
+import { getLatestRelease, getReleaseFiles, type ReleaseFile } from './stac.js';
 import type { BoundingBox, Feature, OvertureType } from './types.js';
-
-/**
- * Asset entry in the STAC collections.parquet.
- *
- * As of the 2025+ STAC catalog schema, each cloud provider is a single asset
- * whose `href` is the HTTPS URL, with the S3 URL nested under
- * `alternate.s3.href`. (Older releases used flat `aws-https`/`aws-s3` keys.)
- */
-interface StacAsset {
-  href?: string;
-  type?: string;
-  alternate?: {
-    s3?: { href?: string };
-    [key: string]: { href?: string } | undefined;
-  };
-}
-
-/**
- * STAC collection item structure from collections.parquet
- */
-interface StacCollectionItem {
-  collection: string;
-  type: string;
-  bbox: {
-    xmin: number;
-    ymin: number;
-    xmax: number;
-    ymax: number;
-  };
-  assets: {
-    aws?: StacAsset;
-    azure?: StacAsset;
-    [key: string]: StacAsset | undefined;
-  };
-}
 
 /**
  * Options for readByBbox
@@ -55,13 +17,6 @@ interface StacCollectionItem {
 export interface ReadByBboxOptions {
   /** Maximum number of features to return. If not specified, all features are returned. */
   limit?: number;
-}
-
-/**
- * Get the collections.parquet URL for a release
- */
-function getCollectionsParquetUrl(release: string): string {
-  return `${STAC_BASE_URL}/${release}/collections.parquet`;
 }
 
 /**
@@ -88,11 +43,9 @@ export async function getFilesFromStac(
   bbox: BoundingBox,
   release: string
 ): Promise<string[]> {
-  const collectionsUrl = getCollectionsParquetUrl(release);
-
-  let rows: Record<string, unknown>[];
+  let files: ReleaseFile[];
   try {
-    rows = await readParquetFromUrl(collectionsUrl);
+    files = await getReleaseFiles(release);
   } catch (error) {
     throw new Error(
       `Failed to fetch STAC collections index: ${error instanceof Error ? error.message : String(error)}`,
@@ -100,41 +53,9 @@ export async function getFilesFromStac(
     );
   }
 
-  // Filter by type and bbox intersection
-  const intersectingFiles: string[] = [];
-
-  for (const row of rows as unknown as StacCollectionItem[]) {
-    // Check if this is a Feature item for our collection type
-    if (row.collection !== overtureType || row.type !== 'Feature') {
-      continue;
-    }
-
-    // Check bbox intersection
-    if (
-      row.bbox &&
-      bboxIntersects(bbox, {
-        xmin: row.bbox.xmin,
-        ymin: row.bbox.ymin,
-        xmax: row.bbox.xmax,
-        ymax: row.bbox.ymax,
-      })
-    ) {
-      // Extract path from the AWS asset. The current STAC schema exposes the
-      // HTTPS URL as `assets.aws.href` and the S3 URL as
-      // `assets.aws.alternate.s3.href`; fall back to the S3 URL if needed.
-      const awsAsset = row.assets?.aws;
-      const href = awsAsset?.href || awsAsset?.alternate?.s3?.href;
-      if (href) {
-        // Convert URL to relative path
-        const path = href
-          .replace('https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/', '')
-          .replace('s3://overturemaps-us-west-2/', '');
-        intersectingFiles.push(path);
-      }
-    }
-  }
-
-  return intersectingFiles;
+  return files
+    .filter((file) => file.type === overtureType && bboxIntersects(bbox, file.bbox))
+    .map((file) => file.path);
 }
 
 /**

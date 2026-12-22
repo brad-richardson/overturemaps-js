@@ -5,7 +5,11 @@
  * No hardcoded releases - always fetches from the live STAC catalog.
  */
 
-const STAC_CATALOG_URL = 'https://stac.overturemaps.org/catalog.json';
+import { S3_BASE_URL, STAC_BASE_URL } from './constants.js';
+import { readSmallParquet } from './geoparquet.js';
+import type { BoundingBox } from './types.js';
+
+const STAC_CATALOG_URL = `${STAC_BASE_URL}/catalog.json`;
 const FETCH_TIMEOUT_MS = 30000; // 30 second timeout
 
 export interface StacCatalog {
@@ -32,6 +36,26 @@ export interface StacLink {
 
 // In-memory cache for the STAC catalog
 let cachedCatalog: StacCatalog | null = null;
+
+/** A data file of a release. */
+export interface ReleaseFile {
+  type: string;
+  /** Path in the S3 bucket */
+  path: string;
+  /** The area that the file's features cover */
+  bbox: BoundingBox;
+}
+
+/** The parts used here of an item in a release's STAC index. */
+interface StacItem {
+  type: string;
+  collection: string;
+  bbox: BoundingBox | null;
+  assets: { aws?: { href?: string; alternate?: { s3?: { href?: string } } } } | null;
+}
+
+// In-memory cache for the data files of each release
+const cachedFiles = new Map<string, ReleaseFile[]>();
 
 /**
  * Fetches the STAC catalog from the Overture Maps server.
@@ -108,31 +132,41 @@ export async function getAvailableReleases(): Promise<[string[], string]> {
 }
 
 /**
- * Gets the base URL for a specific release's data.
+ * Gets the data files of a release from its STAC index, `collections.parquet`.
+ * Uses in-memory caching to avoid repeated network requests.
  *
- * @param release - Release version (defaults to latest)
- * @returns The S3 base URL for the release
+ * @param release - Release version (e.g., "2024-12-18.0")
  */
-export async function getReleaseBaseUrl(release?: string): Promise<string> {
-  const version = release ?? (await getLatestRelease());
-  return `s3://overturemaps-us-west-2/release/${version}`;
+export async function getReleaseFiles(release: string): Promise<ReleaseFile[]> {
+  const cached = cachedFiles.get(release);
+  if (cached) {
+    return cached;
+  }
+
+  const items = (await readSmallParquet(`${STAC_BASE_URL}/${release}/collections.parquet`, [
+    'type',
+    'collection',
+    'bbox',
+    'assets',
+  ])) as unknown as StacItem[];
+
+  const files: ReleaseFile[] = [];
+  for (const { type, collection, bbox, assets } of items) {
+    const href = assets?.aws?.href ?? assets?.aws?.alternate?.s3?.href;
+    if (type === 'Feature' && bbox && href) {
+      const path = href.replace(`${S3_BASE_URL}/`, '').replace('s3://overturemaps-us-west-2/', '');
+      files.push({ type: collection, path, bbox });
+    }
+  }
+  cachedFiles.set(release, files);
+  return files;
 }
 
 /**
- * Gets the HTTPS URL for a release's STAC collections index.
- *
- * @param release - Release version (defaults to latest)
- * @returns URL to the collections.parquet file
- */
-export async function getCollectionsUrl(release?: string): Promise<string> {
-  const version = release ?? (await getLatestRelease());
-  return `https://stac.overturemaps.org/${version}/collections.parquet`;
-}
-
-/**
- * Clears the cached STAC catalog.
+ * Clears the cached STAC catalog and file indexes.
  * Useful for testing or forcing a refresh.
  */
 export function clearCache(): void {
   cachedCatalog = null;
+  cachedFiles.clear();
 }

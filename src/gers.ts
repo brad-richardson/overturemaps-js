@@ -2,9 +2,9 @@
  * GERS (Global Entity Reference System) lookup functionality
  *
  * Provides efficient lookup of Overture features by their GERS ID. The registry is
- * located via a binary-searched manifest and read with parquet-wasm; the feature
- * itself is read with hyparquet, pruning to the row groups covering the feature's
- * bounding box. Works in both browser and Node.js environments.
+ * located via a binary-searched manifest; the feature itself is read by pruning to the
+ * row groups covering the feature's bounding box. Works in both browser and Node.js
+ * environments.
  */
 
 import { findRowById, readFeatureByIdFromGeoParquet } from './geoparquet.js';
