@@ -63,6 +63,11 @@ describe('intersectingRowRanges', () => {
     expect(intersectingRowRanges(meta(rowGroup(100, extent)), extent)).toEqual([[0, 100]]);
   });
 
+  it('includes row groups whose statistics are not numbers', () => {
+    const extent = { xmin: NaN, ymin: 37.78, xmax: -122.405, ymax: 37.785 };
+    expect(intersectingRowRanges(meta(rowGroup(100, extent)), SF)).toEqual([[0, 100]]);
+  });
+
   it('returns no ranges when nothing intersects', () => {
     const m = meta(rowGroup(100, { xmin: 0, ymin: 0, xmax: 1, ymax: 1 }));
     expect(intersectingRowRanges(m, SF)).toEqual([]);
