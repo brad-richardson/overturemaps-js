@@ -75,10 +75,10 @@ def pick(table: pa.Table, count: int) -> pa.Table:
     return table.take(sorted(chosen[:count]))
 
 
-def write(key: str, groups: list[pa.Table]) -> None:
+def write(key: str, groups: list[pa.Table], page_index: bool = False) -> None:
     path = OUT / "s3" / key
     path.parent.mkdir(parents=True, exist_ok=True)
-    with pq.ParquetWriter(path, groups[0].schema, compression="zstd", store_schema=False) as writer:
+    with pq.ParquetWriter(path, groups[0].schema, compression="zstd", store_schema=False, write_page_index=page_index) as writer:
         for group in groups:
             writer.write_table(group, row_group_size=len(group))
         geo = (groups[0].schema.metadata or {}).get(b"geo")
@@ -162,7 +162,7 @@ def main() -> None:
                     at = pc.index(table["id"], gers_id).as_py()
                     if at >= 0:
                         groups.append(table.slice(max(0, at - 2), 4))
-        write(f"registry/{name}", groups)
+        write(f"registry/{name}", groups, page_index=True)
 
     (OUT / "ids.json").write_text(json.dumps(dict(zip(GERS_TYPES, ids)), indent=2) + "\n")
 

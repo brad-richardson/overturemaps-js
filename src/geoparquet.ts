@@ -223,76 +223,30 @@ export async function* readFeaturesFromGeoParquet(
 }
 
 /**
- * Read a string min/max statistic for a dotted column path from a row group, or
- * null if unavailable. Used for lexicographic pruning on sorted string columns.
- */
-function columnStringMinMax(rowGroup: RowGroup, path: string): { min: string; max: string } | null {
-  const column = rowGroup.columns.find((c) => c.meta_data?.path_in_schema?.join('.') === path);
-  const stats = column?.meta_data?.statistics;
-  if (stats == null || stats.min_value == null || stats.max_value == null) {
-    return null;
-  }
-  return { min: String(stats.min_value), max: String(stats.max_value) };
-}
-
-/**
- * Find a single row by an exact match on a string `id` column, using hyparquet.
+ * Find a single row by an exact match on a string `id` column.
  *
- * When the file is sorted by `id` (as the GERS registry files are), row groups are
- * pruned using the `id` column's min/max statistics so only the row group that can
- * contain the id is fetched. Row groups without usable statistics are scanned.
+ * The GERS registry files are sorted by `id` and have a page index, so only the pages
+ * that can contain the id are read, not a whole row group of about 33 MB.
  *
  * @param filePath - Path to the parquet file (relative to the S3 bucket)
- * @param id - The id to match (case-insensitive)
- * @param columns - Optional list of columns to read (all columns if omitted)
+ * @param id - The id to match, in lowercase
+ * @param columns - Columns to read
  * @returns The matching row, or null if not found
  */
 export async function findRowById(
   filePath: string,
   id: string,
-  columns?: string[]
+  columns: string[]
 ): Promise<Record<string, unknown> | null> {
-  const url = `${S3_BASE_URL}/${filePath}`;
-  const idLower = id.toLowerCase();
-
-  const file = await asyncBufferFromUrl({ url });
-  const metadata = await parquetMetadataAsync(file);
-
-  const ranges: RowRange[] = [];
-  let cursor = 0;
-  for (const rowGroup of metadata.row_groups) {
-    const rowCount = Number(rowGroup.num_rows);
-    const start = cursor;
-    const end = start + rowCount;
-    cursor = end;
-
-    const idStats = columnStringMinMax(rowGroup, 'id');
-    // Prune only when stats are present; ids are lowercase UUIDs, so a plain
-    // lexicographic comparison against the row group's [min, max] is valid.
-    if (idStats && (idLower < idStats.min || idLower > idStats.max)) {
-      continue;
-    }
-    ranges.push([start, end]);
-  }
-
-  for (const [rowStart, rowEnd] of ranges) {
-    const rows = (await parquetReadObjects({
-      file,
-      metadata,
-      compressors,
-      columns,
-      rowStart,
-      rowEnd,
-    })) as Record<string, unknown>[];
-
-    for (const row of rows) {
-      if ((row.id as string | undefined)?.toLowerCase() === idLower) {
-        return row;
-      }
-    }
-  }
-
-  return null;
+  const file = await asyncBufferFromUrl({ url: `${S3_BASE_URL}/${filePath}` });
+  const rows: Record<string, unknown>[] = await parquetReadObjects({
+    file,
+    compressors,
+    columns,
+    filter: { id: { $eq: id } },
+    usePageIndex: true,
+  });
+  return rows[0] ?? null;
 }
 
 /**
