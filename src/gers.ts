@@ -8,7 +8,8 @@
  */
 
 import { findRowById, readFeatureByIdFromGeoParquet } from './geoparquet.js';
-import { getStacCatalog, getLatestRelease } from './stac.js';
+import { type RequestOptions, withContext } from './http.js';
+import { getStacCatalog } from './stac.js';
 import type { BoundingBox, Feature, GersRegistryResult } from './types.js';
 
 // UUID v4 format validation regex
@@ -57,29 +58,29 @@ function binarySearchManifest(manifest: [string, string][], gersId: string): str
  *
  * Resolution is limited to feature types the Overture GERS registry indexes:
  * places, buildings, divisions, and transportation (segments, connectors). Valid
- * GERS IDs that are not in the registry — notably addresses and the base theme
- * (infrastructure, land, land use, land cover, water, bathymetry) — return null.
+ * GERS IDs that are not in the registry — notably addresses, building parts and the
+ * base theme (infrastructure, land, land use, land cover, water, bathymetry) — return null.
  *
  * @param gersId - The GERS ID to look up (UUID format)
+ * @param options - Optional cancellation signal
  * @returns Registry result with filepath and bbox, or null if not in the registry
  */
-export async function queryGersRegistry(gersId: string): Promise<GersRegistryResult | null> {
+export async function queryGersRegistry(
+  gersId: string,
+  options: RequestOptions = {}
+): Promise<GersRegistryResult | null> {
   if (!isValidGersId(gersId)) {
     throw new Error(`Invalid GERS ID format: ${gersId}. Expected UUID format.`);
   }
 
   const gersIdLower = gersId.toLowerCase();
 
+  const { signal } = options;
   let catalog;
-  let release;
   try {
-    catalog = await getStacCatalog();
-    release = await getLatestRelease();
+    catalog = await getStacCatalog(false, { signal });
   } catch (error) {
-    throw new Error(
-      `Failed to fetch STAC catalog: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
-    );
+    throw withContext('Failed to fetch STAC catalog', error, signal);
   }
 
   if (!catalog.registry) {
@@ -100,23 +101,17 @@ export async function queryGersRegistry(gersId: string): Promise<GersRegistryRes
   }
 
   // Query the registry file for this GERS ID. Registry files are id-sorted, so
-  // hyparquet prunes to the single row group that can contain the id.
+  // only the pages that can contain the id are read.
   let row: Record<string, unknown> | null;
   try {
-    row = await findRowById(`registry/${registryFile}`, gersIdLower, [
-      'id',
-      'path',
-      'bbox',
-      'version',
-      'first_seen',
-      'last_seen',
-      'last_changed',
-    ]);
-  } catch (error) {
-    throw new Error(
-      `Failed to query GERS registry: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
+    row = await findRowById(
+      `registry/${registryFile}`,
+      gersIdLower,
+      ['id', 'path', 'bbox', 'version', 'first_seen', 'last_seen', 'last_changed'],
+      { signal }
     );
+  } catch (error) {
+    throw withContext('Failed to query GERS registry', error, signal);
   }
 
   if (!row) {
@@ -132,7 +127,7 @@ export async function queryGersRegistry(gersId: string): Promise<GersRegistryRes
 
   // Construct the bucket-relative filepath (relative to S3_BASE_URL), consistent
   // with the paths returned by the STAC bbox index.
-  const releasePath = `release/${release}`;
+  const releasePath = `release/${catalog.latest}`;
   const fullPath = path.startsWith('/') ? `${releasePath}${path}` : `${releasePath}/${path}`;
 
   // Extract bbox if all values are available
@@ -168,18 +163,18 @@ export async function queryGersRegistry(gersId: string): Promise<GersRegistryRes
  *
  * Resolution goes through the Overture GERS registry, so only registry-indexed
  * types resolve: places, buildings, divisions, and transportation (segments,
- * connectors). Valid GERS IDs that are not in the registry — notably addresses
- * and base-theme features (infrastructure, land, land use, land cover, water,
- * bathymetry) — return null. Those features can still be read positionally via
+ * connectors). Valid GERS IDs that are not in the registry — notably addresses,
+ * building parts and base-theme features (infrastructure, land, land use, land
+ * cover, water, bathymetry) — return null. Those features can still be read positionally via
  * {@link readByBbox} / {@link readByBboxAll}.
  *
  * @param gersId - The GERS ID to look up (UUID format)
- * @param options - Optional configuration (registryResult to skip registry lookup)
+ * @param options - Optional registryResult, to skip the registry lookup, and signal
  * @returns The GeoJSON Feature, or null if not found or not in the registry
  */
 export async function getFeatureByGersId(
   gersId: string,
-  options?: { registryResult?: GersRegistryResult }
+  options?: ({ registryResult?: GersRegistryResult } & RequestOptions) | null
 ): Promise<Feature | null> {
   if (!isValidGersId(gersId)) {
     throw new Error(`Invalid GERS ID format: ${gersId}. Expected UUID format.`);
@@ -187,8 +182,11 @@ export async function getFeatureByGersId(
 
   const gersIdLower = gersId.toLowerCase();
 
+  const signal = options?.signal;
+
   // Get registry result (use provided or fetch)
-  const registryResult = options?.registryResult ?? (await queryGersRegistry(gersIdLower));
+  const registryResult =
+    options?.registryResult ?? (await queryGersRegistry(gersIdLower, { signal }));
 
   if (!registryResult) {
     return null;
@@ -200,21 +198,18 @@ export async function getFeatureByGersId(
     return await readFeatureByIdFromGeoParquet(
       registryResult.filepath,
       gersIdLower,
-      registryResult.bbox ?? undefined
+      registryResult.bbox ?? undefined,
+      { signal }
     );
   } catch (error) {
-    throw new Error(
-      `Failed to fetch feature: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
-    );
+    throw withContext('Failed to fetch feature', error, signal);
   }
 }
 
 /**
- * Close any resources held by the library.
+ * Does nothing. Older versions held a database connection that had to be closed.
  *
- * Retained for backwards compatibility. Reads are now stateless (hyparquet over
- * HTTP range requests), so there is nothing to close; this is a no-op.
+ * @deprecated There is nothing to close.
  */
 export async function closeDb(): Promise<void> {
   // No persistent resources to release.

@@ -58,6 +58,11 @@ describe('intersectingRowRanges', () => {
     expect(intersectingRowRanges(m, SF)).toEqual([[0, 100]]);
   });
 
+  it('keeps a row group that has the point at its very edge', () => {
+    const extent = { xmin: 10.5, ymin: 45, xmax: 10.5, ymax: 45 };
+    expect(intersectingRowRanges(meta(rowGroup(100, extent)), extent)).toEqual([[0, 100]]);
+  });
+
   it('includes row groups whose statistics are not numbers', () => {
     const extent = { xmin: NaN, ymin: 37.78, xmax: -122.405, ymax: 37.785 };
     expect(intersectingRowRanges(meta(rowGroup(100, extent)), SF)).toEqual([[0, 100]]);

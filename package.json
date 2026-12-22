@@ -1,6 +1,6 @@
 {
   "name": "@bradrichardson/overturemaps",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Unofficial JavaScript/TypeScript client for Overture Maps Foundation data - inspired by overturemaps-py",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -53,10 +53,11 @@
   },
   "homepage": "https://github.com/brad-richardson/overturemaps-js#readme",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "files": [
     "dist",
+    "CHANGELOG.md",
     "README.md",
     "LICENSE"
   ],

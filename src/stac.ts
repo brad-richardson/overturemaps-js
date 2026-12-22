@@ -7,6 +7,7 @@
 
 import { S3_BASE_URL, STAC_BASE_URL } from './constants.js';
 import { readSmallParquet } from './geoparquet.js';
+import { request, type RequestOptions } from './http.js';
 import type { BoundingBox } from './types.js';
 
 const STAC_CATALOG_URL = `${STAC_BASE_URL}/catalog.json`;
@@ -62,58 +63,53 @@ const cachedFiles = new Map<string, ReleaseFile[]>();
  * Uses in-memory caching to avoid repeated network requests.
  *
  * @param forceRefresh - If true, bypasses the cache and fetches fresh data
+ * @param options - Optional cancellation signal
  * @returns The STAC catalog
  */
-export async function getStacCatalog(forceRefresh = false): Promise<StacCatalog> {
+export async function getStacCatalog(
+  forceRefresh = false,
+  options: RequestOptions = {}
+): Promise<StacCatalog> {
+  options.signal?.throwIfAborted();
   if (cachedCatalog && !forceRefresh) {
     return cachedCatalog;
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const data = (await request(STAC_CATALOG_URL, (response) => response.json(), {
+    ...options,
+    timeoutMs: FETCH_TIMEOUT_MS,
+  })) as StacCatalog | null;
 
-  try {
-    const response = await fetch(STAC_CATALOG_URL, { signal: controller.signal });
-    if (!response.ok) {
-      throw new Error(`Failed to fetch STAC catalog: ${response.status} ${response.statusText}`);
-    }
-
-    const data = await response.json();
-
-    // Basic structure validation
-    if (!data || typeof data !== 'object' || !data.latest || !Array.isArray(data.links)) {
-      throw new Error('Invalid STAC catalog structure');
-    }
-
-    cachedCatalog = data as StacCatalog;
-    return cachedCatalog;
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`STAC catalog fetch timed out after ${FETCH_TIMEOUT_MS}ms`, { cause: error });
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeoutId);
+  // Basic structure validation
+  if (!data || typeof data !== 'object' || !data.latest || !Array.isArray(data.links)) {
+    throw new Error('Invalid STAC catalog structure');
   }
+
+  cachedCatalog = data;
+  return cachedCatalog;
 }
 
 /**
  * Gets the latest release version from the STAC catalog.
  *
+ * @param options - Optional cancellation signal
  * @returns The latest release version string (e.g., "2024-12-18.0")
  */
-export async function getLatestRelease(): Promise<string> {
-  const catalog = await getStacCatalog();
+export async function getLatestRelease(options: RequestOptions = {}): Promise<string> {
+  const catalog = await getStacCatalog(false, options);
   return catalog.latest;
 }
 
 /**
  * Gets all available releases from the STAC catalog.
  *
+ * @param options - Optional cancellation signal
  * @returns Tuple of [all releases, latest release]
  */
-export async function getAvailableReleases(): Promise<[string[], string]> {
-  const catalog = await getStacCatalog();
+export async function getAvailableReleases(
+  options: RequestOptions = {}
+): Promise<[string[], string]> {
+  const catalog = await getStacCatalog(false, options);
 
   // Extract release versions from child links. The catalog has published both
   // relative ("./2024-12-18.0/catalog.json") and absolute
@@ -137,18 +133,21 @@ export async function getAvailableReleases(): Promise<[string[], string]> {
  *
  * @param release - Release version (e.g., "2024-12-18.0")
  */
-export async function getReleaseFiles(release: string): Promise<ReleaseFile[]> {
+export async function getReleaseFiles(
+  release: string,
+  options: RequestOptions
+): Promise<ReleaseFile[]> {
+  options.signal?.throwIfAborted();
   const cached = cachedFiles.get(release);
   if (cached) {
     return cached;
   }
 
-  const items = (await readSmallParquet(`${STAC_BASE_URL}/${release}/collections.parquet`, [
-    'type',
-    'collection',
-    'bbox',
-    'assets',
-  ])) as unknown as StacItem[];
+  const items = (await readSmallParquet(
+    `${STAC_BASE_URL}/${encodeURIComponent(release)}/collections.parquet`,
+    ['type', 'collection', 'bbox', 'assets'],
+    { ...options, timeoutMs: FETCH_TIMEOUT_MS }
+  )) as unknown as StacItem[];
 
   const files: ReleaseFile[] = [];
   for (const { type, collection, bbox, assets } of items) {

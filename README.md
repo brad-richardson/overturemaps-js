@@ -1,83 +1,149 @@
 # @bradrichardson/overturemaps
 
-An **unofficial** JavaScript/TypeScript client library for accessing [Overture Maps Foundation](https://overturemaps.org/) data.
+Read [Overture Maps](https://overturemaps.org/) data from JavaScript or TypeScript, in Node
+and in the browser. There is no server or database in between: it finds the right files
+through Overture's STAC catalog and fetches only the parts it needs from the public
+GeoParquet files.
 
-> ⚠️ **Disclaimer**: This is an unofficial client library and is not affiliated with, endorsed by, or supported by the Overture Maps Foundation. For official tools, please visit [overturemaps-py](https://github.com/OvertureMaps/overturemaps-py).
+> This is an **unofficial** library. It is not affiliated with, endorsed by, or supported
+> by the Overture Maps Foundation. The official command-line tool is
+> [overturemaps-py](https://github.com/OvertureMaps/overturemaps-py).
 
-## Installation
+## Install
 
 ```bash
 npm install @bradrichardson/overturemaps
 ```
 
-## Features
+It needs Node 22.12 or newer, or a current browser. It works with `import` and `require`.
 
-- **STAC Integration**: Dynamically discover available releases (no hardcoded versions)
-- **GERS Lookup**: Fetch features by Global Entity Reference System ID (via the Overture registry — resolves places, buildings, divisions, and transportation; addresses and base-theme IDs are not in the registry and return `null`)
-- **Bounding-box queries**: Read features by type within a bbox, with row-group pruning — only the row groups whose spatial extent intersects the query are fetched, so even large types (e.g. `address`) are read efficiently over HTTP range requests
-- **TypeScript First**: Full type definitions and excellent IDE support
-
-## Usage
-
-### Get Latest Release
+## Read features in an area
 
 ```typescript
-import { getLatestRelease, getAvailableReleases } from '@bradrichardson/overturemaps';
+import { readByBboxAll } from '@bradrichardson/overturemaps';
 
-// Get the latest release version
-const latest = await getLatestRelease();
-console.log(latest); // e.g., "2025-12-18.0"
+const unionSquare = { xmin: -122.411, ymin: 37.785, xmax: -122.403, ymax: 37.791 };
 
-// Get all available releases
-const [releases, latestVersion] = await getAvailableReleases();
-console.log(releases); // ["2025-12-18.0", "2025-11-13.0", ...]
-```
-
-### Fetch Feature by GERS ID
-
-```typescript
-import { getFeatureByGersId } from '@bradrichardson/overturemaps';
-
-// Look up a feature by its GERS ID
-const feature = await getFeatureByGersId('08f1a4a7-5a6b-4c3d-9e2f-1a2b3c4d5e6f');
-
-if (feature) {
-  console.log(feature.geometry);
-  console.log(feature.properties);
+const places = await readByBboxAll('place', unionSquare, { limit: 5 });
+for (const place of places) {
+  console.log(place.id, place.geometry, place.properties.names);
 }
 ```
 
-### Query GERS Registry
+You get GeoJSON features. `properties` has the columns of the
+[Overture schema](https://docs.overturemaps.org/schema/). Features whose bounding box
+overlaps the area are included whole: they are not clipped to it.
+
+For more than a few features, read them as they arrive with `readByBbox`:
 
 ```typescript
-import { queryGersRegistry } from '@bradrichardson/overturemaps';
+import { readByBbox } from '@bradrichardson/overturemaps';
 
-// Get metadata about a GERS ID without fetching the full feature
-const result = await queryGersRegistry('08f1a4a7-5a6b-4c3d-9e2f-1a2b3c4d5e6f');
+const unionSquare = { xmin: -122.411, ymin: 37.785, xmax: -122.403, ymax: 37.791 };
 
-if (result) {
-  console.log(result.filepath); // S3 path to the feature
-  console.log(result.bbox); // Bounding box
-  console.log(result.version); // GERS version
+let tall = 0;
+for await (const building of readByBbox('building', unionSquare)) {
+  if (Number(building.properties.height) > 100) tall++;
+}
+console.log(`${tall} buildings are taller than 100 m`);
+```
+
+The files are read in blocks, so even a tiny area downloads some megabytes: from 3 MB of
+addresses to 20 MB of road segments for the area above. An area may not cross the
+antimeridian; query each side.
+
+### Types
+
+| Theme          | Types                                                                     |
+| -------------- | ------------------------------------------------------------------------- |
+| addresses      | `address`                                                                 |
+| base           | `bathymetry`, `infrastructure`, `land`, `land_cover`, `land_use`, `water` |
+| buildings      | `building`, `building_part`                                               |
+| divisions      | `division`, `division_area`, `division_boundary`                          |
+| places         | `place`                                                                   |
+| transportation | `connector`, `segment`                                                    |
+
+`typeThemeMap` has the same list for use in code.
+
+## Look up a feature by its GERS ID
+
+```typescript
+import { getFeatureByGersId, queryGersRegistry } from '@bradrichardson/overturemaps';
+
+const id = '1647adc8-c940-4925-a0fc-db6abbe6bc78';
+
+const feature = await getFeatureByGersId(id);
+console.log(feature?.geometry);
+
+// Only where it is and when it changed, without reading the feature
+const entry = await queryGersRegistry(id);
+console.log(entry?.filepath, entry?.bbox, entry?.firstSeen, entry?.lastChanged);
+```
+
+Both return `null` for an ID that is not in Overture's registry for the newest release.
+The registry covers places, buildings, divisions and transportation. It does not cover
+building parts, addresses and the base theme; read those by area.
+
+## Choose a release
+
+Area queries read the newest release unless you name another. Overture publishes one
+about every month, and its catalog lists only the most recent ones. GERS lookups always
+use the newest.
+
+```typescript
+import { getAvailableReleases, readByBboxAll } from '@bradrichardson/overturemaps';
+
+const [releases, latest] = await getAvailableReleases();
+console.log(releases, latest);
+
+const unionSquare = { xmin: -122.411, ymin: 37.785, xmax: -122.403, ymax: 37.791 };
+const segments = await readByBboxAll('segment', unionSquare, { release: latest, limit: 5 });
+console.log(segments.length);
+```
+
+The catalog and the file index are kept in memory. In a process that runs for days, call
+`clearCache()` now and then to notice a new release.
+
+## Cancel, retry and handle errors
+
+Every function that makes requests accepts a `signal`:
+
+```typescript
+import { OvertureHttpError, readByBboxAll } from '@bradrichardson/overturemaps';
+
+const unionSquare = { xmin: -122.411, ymin: 37.785, xmax: -122.403, ymax: 37.791 };
+
+try {
+  const signal = AbortSignal.timeout(30_000);
+  const water = await readByBboxAll('water', unionSquare, { signal });
+  console.log(water.length);
+} catch (error) {
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    console.error('Took longer than 30 seconds');
+  } else if (error instanceof Error && error.cause instanceof OvertureHttpError) {
+    console.error(`${error.cause.url} answered ${error.cause.status}`);
+  } else {
+    throw error;
+  }
 }
 ```
 
-## About Overture Maps
+Area queries and GERS lookups say what they were doing in the error's message, and have the
+original error as its `cause`. `getStacCatalog`, `getLatestRelease` and
+`getAvailableReleases` throw the `OvertureHttpError` itself.
 
-[Overture Maps Foundation](https://overturemaps.org/) is a collaborative effort to develop interoperable and open map data. The foundation provides free, high-quality geospatial data including:
+Network failures and the statuses 429, 500, 502, 503 and 504 are tried again up to three
+times, with a growing pause or the one the server asks for. If it asks for more than 30
+seconds, the call fails at once. If reading one file still fails, the whole call fails: you
+never get partial results without an error.
 
-- 🏢 **Buildings** - Building footprints
-- 📍 **Places** - Points of interest (POIs)
-- 🛣️ **Transportation** - Roads and transportation networks
-- 🏛️ **Divisions** - Administrative boundaries
-- 📮 **Addresses** - Address data
-- 🌍 **Base** - Land, water, and infrastructure features
+The catalog and the file index have to arrive within 30 seconds. Reading data has no time
+limit, so pass a `signal` as above if you need one. A request that fails after more than a
+minute is not tried again.
 
-## License
+## Data licence
 
-MIT License - See [LICENSE](./LICENSE) file for details.
-
-## Related Projects
-
-- [overturemaps-py](https://github.com/OvertureMaps/overturemaps-py) - Official Python CLI
-- [Overture Maps Documentation](https://docs.overturemaps.org/)
+The code is under the [MIT licence](./LICENSE). The data is not: most themes are under the
+ODbL and need attribution, such as "© OpenStreetMap contributors, Overture Maps
+Foundation". See Overture's
+[attribution page](https://docs.overturemaps.org/attribution/).

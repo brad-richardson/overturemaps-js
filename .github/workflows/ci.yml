@@ -45,3 +45,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Load the built package with import and require
+        run: |
+          node -e "import('@bradrichardson/overturemaps').then((m) => m.typeThemeMap.place)"
+          node -e "require('@bradrichardson/overturemaps').typeThemeMap.place"
