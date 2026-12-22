@@ -39,10 +39,15 @@ This compiles TypeScript to JavaScript in the `dist/` directory.
 npm test
 ```
 
-Run tests in watch mode during development:
+These run offline, against a few real rows recorded in
+[tests/fixtures](./tests/fixtures/README.md). Run them in watch mode with
+`npm run test:watch`.
+
+A smoke test reads the newest release over the network. It also runs every week in
+GitHub Actions:
 
 ```bash
-npm test -- --watch
+npm run test:live
 ```
 
 ### Linting

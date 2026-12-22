@@ -1,0 +1,215 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`readByBbox > reads address features as GeoJSON 1`] = `
+{
+  "features": [
+    "0017154c-22e5-49dc-a53d-bf5eeb06f9fc Point (1 positions from -122.4101989,37.7878771) null",
+    "001739c4-8d9f-478b-9e41-ddaa6a4cd1d6 Point (1 positions from -122.4036451,37.7895883) null",
+    "004ba361-0bf4-4ac3-813d-d1348f60d088 Point (1 positions from -122.4061687,37.788015) null",
+    "004dddd6-935f-47eb-a464-eaf6dc608d61 Point (1 positions from -122.4033087,37.7881982) null",
+    "006dcb8d-522f-43fb-818f-0e932974a640 Point (1 positions from -122.4057342,37.790213) null",
+    "0070f085-5f34-42c0-9a5f-487c3eda2bb4 Point (1 positions from -122.4062589,37.7883028) null",
+    "0081c19d-29cf-46b8-9093-3f221389c5c1 Point (1 positions from -122.410873,37.7909746) null",
+    "0097ae5f-98b4-4cff-8945-5265a9837778 Point (1 positions from -122.4095519,37.7889928) null",
+    "00c533ba-b17a-4d05-b319-2bad19bc0a08 Point (1 positions from -122.4044869,37.7865862) null",
+    "00d25829-e4bb-4982-884f-0c340fd058cf Point (1 positions from -122.4075104,37.7890924) null",
+    "01039527-54c9-4c03-997d-10ecde47b123 Point (1 positions from -122.4099349,37.7887368) null",
+    "0114b062-2143-430c-b59c-ee6c42d51f1c Point (1 positions from -122.40906,37.7854539) null",
+  ],
+  "properties": [
+    "id",
+    "street",
+    "number",
+    "unit",
+    "postcode",
+    "postal_city",
+    "address_levels",
+    "country",
+    "sources",
+    "version",
+  ],
+}
+`;
+
+exports[`readByBbox > reads building features as GeoJSON 1`] = `
+{
+  "features": [
+    "01202671-7ff2-4570-9f25-3960fd1b6c51 Polygon (5 positions from -122.4054081,37.7874801) null",
+    "02dc5484-1a34-4f9d-9fe1-1d845fe367ce Polygon (13 positions from -122.408235,37.7887919) {"primary":"Saks Fifth Avenue","common":{"zh":"萨克斯第五大道"},"rules":null}",
+    "0397a4cb-938b-45cc-978c-4c73c656cf6e Polygon (9 positions from -122.4066974,37.790543) null",
+    "040c8afa-accd-48f3-926e-c32061a84a7c Polygon (13 positions from -122.4073936,37.7909544) null",
+    "04eab08c-5c06-44b9-95f4-3841551f8d09 Polygon (17 positions from -122.4028183,37.7883902) null",
+    "058448f7-6ea1-4135-b083-abaf09e0ff0e Polygon (12 positions from -122.4036575,37.790583) null",
+    "06cb2ba7-e370-4ee9-897c-e6b6d59ca23d Polygon (9 positions from -122.4068188,37.7907251) {"primary":"WorldMark San Francisco","common":null,"rules":[{"variant":"official","language":null,"perspectives":null,"value":"Wyndham Hotels & Resorts","between":null,"side":null}]}",
+    "080f3b65-fcbf-478d-a8b3-408c228368d0 Polygon (14 positions from -122.4094412,37.7902932) null",
+    "08bce784-e314-49e8-abc4-9ae7d2a1b855 Polygon (10 positions from -122.410992,37.7888335) {"primary":"Howard Brodie Women's Residence Hall","common":null,"rules":null}",
+    "094275e1-16b1-40cd-9d5a-a7d9d659f7fb Polygon (5 positions from -122.4059552,37.7880827) null",
+    "09cb8143-3237-490e-8d5c-ed488e057a78 Polygon (5 positions from -122.4061134,37.7890256) null",
+    "0a121312-5567-48a5-818c-f5c9ce54407c Polygon (5 positions from -122.4082479,37.7869005) null",
+  ],
+  "properties": [
+    "id",
+    "names",
+    "sources",
+    "level",
+    "height",
+    "min_height",
+    "is_underground",
+    "num_floors",
+    "num_floors_underground",
+    "min_floor",
+    "subtype",
+    "class",
+    "facade_color",
+    "facade_material",
+    "roof_material",
+    "roof_shape",
+    "roof_direction",
+    "roof_orientation",
+    "roof_color",
+    "roof_height",
+    "has_parts",
+    "version",
+  ],
+}
+`;
+
+exports[`readByBbox > reads division_area features as GeoJSON 1`] = `
+{
+  "features": [
+    "02ecaeda-f4cc-4b2f-aff2-d499b08e2037 Polygon (82 positions from -122.444998,37.746831) {"primary":"Noe Valley","common":{"zh":"诺伊谷","ko":"노 밸리"},"rules":null}",
+    "06132b8f-65fc-4778-9354-168fab327853 Polygon (21 positions from -122.3941944,37.7897945) {"primary":"South of Market","common":{"zh":"索玛区","ko":"사우스 오브 마켓"},"rules":[{"variant":"alternate","language":null,"perspectives":null,"value":"SoMa","between":null,"side":null},{"variant":"alternate","language":null,"perspectives":null,"value":"South of the Slot","between":null,"side":null}]}",
+    "06dc6e8e-b085-4288-bec0-dc96fcc55bf1 Polygon (5 positions from -122.4169332,37.7824112) {"primary":"Little Saigon","common":{"ko":"리틀 사이곤"},"rules":null}",
+    "07723524-5dc1-4eaa-9297-05f875fed21e Polygon (144 positions from -122.4848705,37.7210535) {"primary":"Parkmerced","common":null,"rules":null}",
+    "1209103d-214c-4dc2-bc1c-1b29509ba0ed Polygon (5 positions from -122.4310276,37.774912) {"primary":"Alamo Square","common":null,"rules":null}",
+    "17b7db6d-cff3-49dc-a9eb-ce57717bae70 Polygon (6 positions from -122.4286467,37.7713687) {"primary":"Lower Haight","common":null,"rules":[{"variant":"alternate","language":null,"perspectives":null,"value":"Haight–Fillmore","between":null,"side":null}]}",
+    "1f8aaa64-d0bb-45cc-aff6-805c2dcb1092 Polygon (48 positions from -122.404934,37.7945042) {"primary":"Portsmouth Square","common":null,"rules":null}",
+    "2cb80724-7ca1-47a1-b721-fc0698917de7 Polygon (7 positions from -122.4032849,37.7923377) {"primary":"A.P. Giannini Plaza","common":null,"rules":null}",
+    "2cd8aa1f-9c40-48c7-b259-cef70a897910 Polygon (12 positions from -122.4136055,37.778708) {"primary":"Market Courtyard","common":null,"rules":null}",
+    "3a3cac5a-99dc-475f-8f4c-1f1d7abc86af Polygon (81 positions from -122.4355093,37.7422235) {"primary":"Glen Park","common":null,"rules":null}",
+    "419258ca-b426-4ea7-be55-a640f0d2a3f8 Polygon (12 positions from -122.3959595,37.7853654) {"primary":"303 Second Street Plaza","common":null,"rules":[{"variant":"alternate","language":null,"perspectives":null,"value":"Marathon Plaza","between":null,"side":null}]}",
+    "4525541f-e1de-42fc-99dd-5f39885a6fd6 Polygon (7 positions from -122.3991534,37.7890548) {"primary":"560 Mission Street Plaza","common":null,"rules":null}",
+  ],
+  "properties": [
+    "id",
+    "country",
+    "sources",
+    "subtype",
+    "admin_level",
+    "class",
+    "names",
+    "is_land",
+    "is_territorial",
+    "region",
+    "division_id",
+    "version",
+  ],
+}
+`;
+
+exports[`readByBbox > reads place features as GeoJSON 1`] = `
+{
+  "features": [
+    "1647adc8-c940-4925-a0fc-db6abbe6bc78 Point (1 positions from -122.403845,37.787597) {"primary":"Metropolitan Coffee","common":null,"rules":null}",
+    "1b97d79e-be68-402c-be44-6aed472d0a0c Point (1 positions from -122.40831877310646,37.78949880192379) {"primary":"524 Powell Street Garage","common":null,"rules":null}",
+    "1ea6d370-5b78-4010-8ebf-7411bfcde1d1 Point (1 positions from -122.4041041,37.7850489) {"primary":"Redwood Inn","common":null,"rules":null}",
+    "2dfe0f71-23ec-4994-8452-ca4553e35a2a Point (1 positions from -122.410818,37.785586) {"primary":"Tower 2","common":null,"rules":null}",
+    "4dce37f7-33ec-4567-b85e-65b5a30db134 Point (1 positions from -122.40533823602064,37.785152852557424) {"primary":"XS Small Foods","common":null,"rules":null}",
+    "56419f24-18a9-41ad-b30a-e1a0271aac12 Point (1 positions from -122.4060961,37.7906139) {"primary":"Ace Parking","common":null,"rules":[]}",
+    "5efe205f-c3f2-4d97-8b6a-09c194d46044 Point (1 positions from -122.40971,37.788796) {"primary":"Color Factory San Francisco","common":null,"rules":null}",
+    "6f24a95c-a16d-4b9f-846c-778f2b6e3b19 Point (1 positions from -122.407942,37.786528) {"primary":"Powell Street Parklet","common":null,"rules":null}",
+    "7880a8c2-be6c-4551-aff2-8f68d5c2d26e Point (1 positions from -122.40908813476562,37.789031982421875) {"primary":"ATM 7ELEVEN-FCTI","common":null,"rules":[]}",
+    "7d86c14d-aba8-4589-9f8f-7b88afde3897 Point (1 positions from -122.4102096315111,37.787525062082146) {"primary":"433 Mason Garage","common":null,"rules":null}",
+    "8000c930-5c76-45aa-b1c2-ad8c7c554137 Point (1 positions from -122.40576,37.790432) {"primary":"Compton's Coffee House","common":null,"rules":null}",
+    "837c2514-a994-4856-9c61-a022e758f206 Point (1 positions from -122.405467,37.785428) {"primary":"Enough Tea And Coffee","common":null,"rules":null}",
+  ],
+  "properties": [
+    "id",
+    "confidence",
+    "websites",
+    "emails",
+    "socials",
+    "phones",
+    "brand",
+    "addresses",
+    "names",
+    "sources",
+    "operating_status",
+    "basic_category",
+    "taxonomy",
+    "version",
+  ],
+}
+`;
+
+exports[`readByBbox > reads segment features as GeoJSON 1`] = `
+{
+  "features": [
+    "00b10914-f8cc-4217-a626-673f5a0e3850 LineString (4 positions from -122.4095133,37.7852904) {"primary":"Mason Street","common":null,"rules":[{"variant":"common","language":null,"perspectives":null,"value":"Mason Street","between":null,"side":null}]}",
+    "011ac889-749a-45d3-b659-f536a3329949 LineString (3 positions from -122.4103801,37.790048) null",
+    "012bbb8b-2d28-41b1-b592-f5f5a4b3360e LineString (17 positions from -122.4065205,37.7876526) null",
+    "01ab1e89-696d-408c-b77c-e6e1645ad858 LineString (3 positions from -122.4038394,37.7902735) null",
+    "02c75dfa-d520-4ce8-9d84-eaff0d553084 LineString (6 positions from -122.4051726,37.7887891) null",
+    "03194b32-c27c-4ed2-8658-8a26b0a6094b LineString (2 positions from -122.4055672,37.7858724) null",
+    "034b08ca-636e-493f-9d36-8b98577e5b07 LineString (3 positions from -122.4051523,37.788237) {"primary":"Grant Avenue","common":null,"rules":[{"variant":"common","language":null,"perspectives":null,"value":"Grant Avenue","between":null,"side":null}]}",
+    "0433a108-9ad7-4c3a-9edc-d7af8107394c LineString (4 positions from -122.404956,37.787709) null",
+    "047f9690-ab7b-4158-82f3-f68ba7862095 LineString (2 positions from -122.4046934,37.7902089) {"primary":"Mark Lane","common":null,"rules":[{"variant":"common","language":null,"perspectives":null,"value":"Mark Lane","between":null,"side":null}]}",
+    "05034e72-62b1-474e-a9b2-13140f38f633 LineString (2 positions from -122.410207,37.7882116) null",
+    "05af1177-3a0e-4f96-bb67-bd8f919d72e8 LineString (2 positions from -122.4099805,37.7880355) null",
+    "06101a16-2c3b-4a59-bf34-c7a901938072 LineString (20 positions from -122.4035128,37.7874094) null",
+  ],
+  "properties": [
+    "id",
+    "names",
+    "subtype",
+    "class",
+    "subclass",
+    "subclass_rules",
+    "connectors",
+    "road_surface",
+    "road_flags",
+    "rail_flags",
+    "width_rules",
+    "level_rules",
+    "access_restrictions",
+    "speed_limits",
+    "prohibited_transitions",
+    "routes",
+    "destinations",
+    "sources",
+    "version",
+  ],
+}
+`;
+
+exports[`readByBbox > reads water features as GeoJSON 1`] = `
+{
+  "features": [
+    "020c85f2-eb50-328e-ae02-0040b98efdc6 Polygon (8 positions from -122.4698739,37.768948) null",
+    "030d9f1f-21c1-34b4-a4cf-24515f87fa77 Polygon (7 positions from -122.4377923,37.7741226) null",
+    "0495fd19-5b2f-3fa2-a9dd-9d449cd4e678 Polygon (194 positions from -122.5023703,37.7701091) {"primary":"North Lake","common":null,"rules":null}",
+    "059f1978-2966-36e0-96fb-357e26fb9d33 LineString (2 positions from -122.4540607,37.797329) {"primary":"El Polín Creek","common":null,"rules":[{"variant":"alternate","language":null,"perspectives":null,"value":"Tenessee Hollow Creek","between":null,"side":null}]}",
+    "05a7d845-fb19-3727-ac8a-52572bc17eb3 Polygon (41 positions from -122.4716994,37.7678792) null",
+    "06505bfe-e149-3a6f-8031-1d519a8bdbe9 Polygon (20 positions from -122.3910211,37.7430337) null",
+    "06c59784-bb8a-31a9-8b92-79790d5db268 LineString (3 positions from -122.4782852,37.7716173) null",
+    "06c68fb3-3d39-3d5e-927b-b7c14bba2ab8 Polygon (5 positions from -122.4245342,37.7895274) null",
+    "08542591-003e-3e4b-9e9a-29318265b2c4 LineString (16 positions from -122.4793883,37.7972513) {"primary":"Coyote Gulch","common":null,"rules":null}",
+    "0912ef83-689e-3925-8ec8-95fa190d76b7 Polygon (11 positions from -122.4957292,37.7155639) null",
+    "0a29d6c3-8712-3c69-857f-ca100e376f29 Point (1 positions from -122.4189215,37.7232872) null",
+    "0affedfd-34d5-3632-be0d-e3d90465e5c3 Polygon (14 positions from -122.4250232,37.8054335) null",
+  ],
+  "properties": [
+    "id",
+    "names",
+    "subtype",
+    "class",
+    "sources",
+    "source_tags",
+    "level",
+    "wikidata",
+    "is_intermittent",
+    "is_salt",
+    "version",
+  ],
+}
+`;

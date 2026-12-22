@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { intersectingRowRanges } from './geoparquet';
-import type { BoundingBox } from './types';
+import { intersectingRowRanges } from '../src/geoparquet.js';
+import type { BoundingBox } from '../src/index.js';
 
 /**
  * Build a minimal row-group metadata object with bbox column statistics.
