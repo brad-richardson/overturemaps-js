@@ -106,7 +106,9 @@ describe('Bounding Box Queries', () => {
         // returned loaders.gl binary `positions` instead of `coordinates`).
         expect(feature.geometry.type).toBeTruthy();
         expect(feature.geometry.coordinates).toBeDefined();
-        expect(Array.isArray(feature.geometry.coordinates)).toBe(true);
+        expect(
+          'coordinates' in feature.geometry && Array.isArray(feature.geometry.coordinates)
+        ).toBe(true);
       }
     }, 15000);
   });
@@ -129,7 +131,9 @@ describe('Bounding Box Queries', () => {
         expect(feature.type).toBe('Feature');
         expect(feature.properties).toBeDefined();
         expect(feature.geometry.type).toBeTruthy();
-        expect(Array.isArray(feature.geometry.coordinates)).toBe(true);
+        expect(
+          'coordinates' in feature.geometry && Array.isArray(feature.geometry.coordinates)
+        ).toBe(true);
         // Every returned feature must actually intersect the query bbox.
         const [xmin, ymin, xmax, ymax] = feature.bbox!;
         expect(xmin).toBeLessThanOrEqual(bbox.xmax);
@@ -154,7 +158,9 @@ describe('Bounding Box Queries', () => {
       expect(Array.isArray(features)).toBe(true);
       features.forEach((feature) => {
         expect(feature.type).toBe('Feature');
-        expect(Array.isArray(feature.geometry.coordinates)).toBe(true);
+        expect(
+          'coordinates' in feature.geometry && Array.isArray(feature.geometry.coordinates)
+        ).toBe(true);
       });
     }, 30000);
   });

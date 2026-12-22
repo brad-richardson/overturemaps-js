@@ -19,6 +19,7 @@ This is an **unofficial** JavaScript/TypeScript client library for accessing Ove
 ### 1. Data Download API
 
 #### Supported Data Types
+
 - `address` - Address data
 - `base` - Land, infrastructure, and water features
 - `building` - Building footprints
@@ -27,11 +28,13 @@ This is an **unofficial** JavaScript/TypeScript client library for accessing Ove
 - `transportation` - Roads and connectors
 
 #### Supported Output Formats
+
 - **GeoJSON** - Standard GeoJSON format
 - **GeoJSONSeq** - Newline-delimited GeoJSON (GeoJSON Sequence)
 - **GeoParquet** - Parquet format optimized for geospatial data (if feasible in JS)
 
 #### Bounding Box Support
+
 - Allow users to specify a geographic bounding box (west, south, east, north)
 - Only download data within the specified bounds for efficiency
 - Support downloading entire datasets when no bounding box is specified
@@ -63,13 +66,13 @@ type OutputFormat = 'geojson' | 'geojsonseq' | 'geoparquet';
 // Main API class
 class OvertureClient {
   constructor(options?: ClientOptions);
-  
+
   // Download data to file or stream
   download(options: DownloadOptions): Promise<void>;
-  
+
   // Stream data as async iterator
   stream(options: StreamOptions): AsyncIterator<Feature>;
-  
+
   // Get feature by GERS ID
   getFeatureByGERS(id: string): Promise<Feature | null>;
 }

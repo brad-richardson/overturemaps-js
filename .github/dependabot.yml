@@ -1,0 +1,33 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # typescript-eslint only supports TypeScript below 6.1. Remove this once it
+      # supports TypeScript 7.
+      - dependency-name: typescript
+        versions: ['>=6.1']
+      # Matches the oldest supported Node version, in "engines".
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ['*']
+        update-types:
+          - minor
+          - patch

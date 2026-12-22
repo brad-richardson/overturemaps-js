@@ -65,7 +65,7 @@ export async function getStacCatalog(forceRefresh = false): Promise<StacCatalog>
     return cachedCatalog;
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`STAC catalog fetch timed out after ${FETCH_TIMEOUT_MS}ms`);
+      throw new Error(`STAC catalog fetch timed out after ${FETCH_TIMEOUT_MS}ms`, { cause: error });
     }
     throw error;
   } finally {

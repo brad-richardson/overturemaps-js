@@ -77,7 +77,8 @@ export async function queryGersRegistry(gersId: string): Promise<GersRegistryRes
     release = await getLatestRelease();
   } catch (error) {
     throw new Error(
-      `Failed to fetch STAC catalog: ${error instanceof Error ? error.message : String(error)}`
+      `Failed to fetch STAC catalog: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
     );
   }
 
@@ -113,7 +114,8 @@ export async function queryGersRegistry(gersId: string): Promise<GersRegistryRes
     ]);
   } catch (error) {
     throw new Error(
-      `Failed to query GERS registry: ${error instanceof Error ? error.message : String(error)}`
+      `Failed to query GERS registry: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
     );
   }
 
@@ -202,7 +204,8 @@ export async function getFeatureByGersId(
     );
   } catch (error) {
     throw new Error(
-      `Failed to fetch feature: ${error instanceof Error ? error.message : String(error)}`
+      `Failed to fetch feature: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
     );
   }
 }
